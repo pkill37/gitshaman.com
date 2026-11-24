@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { generateRepositoryRelationships } from './repository-relationships';
 /**
  * Build-time script to download curated GitHub repositories
  * Uses `git clone` (shallow, single-branch) to fetch repositories
@@ -411,9 +412,20 @@ function inspectRepoCorpusState(repoDir: string, config: CuratedRepoConfig): Rep
   }
 
   const sourceCurrent = storedSignature === getCorpusBuildSignature(config, manifestTree);
+  let engineCurrent = false;
+  try {
+    const engine = JSON.parse(fs.readFileSync(path.join(repoDir, 'engine/manifest.json'), 'utf8'));
+    engineCurrent =
+      engine.version === 2 &&
+      engine.extractor === 'tree-sitter-v2.1' &&
+      !!engine.entities &&
+      engine.signature === storedSignature;
+  } catch {
+    /* A legacy index can be rebuilt without downloading source again. */
+  }
   return {
     sourceCurrent,
-    indexCurrent: sourceCurrent && fs.existsSync(indexPath),
+    indexCurrent: sourceCurrent && engineCurrent && fs.existsSync(indexPath),
   };
 }
 
@@ -1016,6 +1028,7 @@ async function main() {
     await buildAndroidWorkspace(config);
   }
 
+  generateRepositoryRelationships();
   console.log('\nRepository download process complete.');
 }
 

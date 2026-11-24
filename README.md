@@ -1,3 +1,5 @@
+![GitShaman.com](public/og.png)
+
 # [gitshaman.com](https://gitshaman.com)
 
 [![](https://dcbadge.limes.pink/api/server/fuXYz44tSs)](https://discord.gg/fuXYz44tSs)
@@ -10,7 +12,19 @@ The GitShaman CLI brings source analysis and a local browser workspace to your o
 
 ## CLI
 
-Requires Git, Node.js 22.22.2 or newer, and npm 9 or newer. Build the CLI from this checkout:
+Analysis and search are structural by default: they parse source and build symbol/call indexes
+without loading an embedding model or making a model request. A Rust core parses C, C++, Rust,
+Go, Python, JavaScript, TypeScript, Java, and PHP; other eligible text remains searchable.
+Native and browser WASM search share the ranking implementation. Results include source citations
+and fit a configurable `cl100k_base` token budget.
+
+### Build and get started
+
+Requires Git and Node.js 22.22.2 or newer. Building from source also requires the Rust toolchain
+and WASM target pinned in [rust-toolchain.toml](rust-toolchain.toml). Packaged CLI archives include
+the native executable and browser runtime, so end users do not need Rust.
+
+From this checkout:
 
 ```bash
 npm install
@@ -19,19 +33,20 @@ node packages/cli/dist/cli.js --help
 
 # Initialize and analyze a Git worktree, then open its local workspace.
 node packages/cli/dist/cli.js init --repo /path/to/repository
-node packages/cli/dist/cli.js analyze --repo /path/to/repository --no-embed
+node packages/cli/dist/cli.js analyze --repo /path/to/repository
+node packages/cli/dist/cli.js query "where are tokens validated?" \
+  --repo /path/to/repository --max-tokens 2048
 node packages/cli/dist/cli.js viz --repo /path/to/repository
 ```
 
 To make the `gitshaman` command available, run `npm link ./packages/cli` from this checkout.
-The examples below use that command inside the target repository. For CLI development, use
-`npm run cli -- <command> --repo /path/to/repository`; build first so `viz` and `verify` have
-their packaged assets.
+The following examples use that command inside the target repository. For CLI development, use
+`npm run cli -- <command> --repo /path/to/repository`; build first so the native engine and
+packaged workspace assets are available.
 
 `init` creates `gitshaman.json` and `.gitshamanignore`, and adds `.gitshaman/` to `.gitignore`.
 Configuration and extra ignore patterns can be committed; generated indexes and caches live in
-`.gitshaman/`. Configure analysis exclusions, language filters, and enrichment in `gitshaman.json`.
-The generated configuration starts with:
+`.gitshaman/`. The generated configuration starts with:
 
 ```json
 {
@@ -39,7 +54,7 @@ The generated configuration starts with:
   "analysis": {
     "exclude": [],
     "languages": [],
-    "enrichment": "auto"
+    "enrichment": "off"
   },
   "embeddings": {
     "provider": "ollama",
@@ -50,58 +65,122 @@ The generated configuration starts with:
 ```
 
 An empty `languages` list includes all detected languages. Use identifiers such as `c`, `cpp`,
-`python`, `typescript`, or `javascript` to restrict analysis. Add Git-style ignore patterns to
-`analysis.exclude` or `.gitshamanignore`; set `analysis.enrichment` to `off` to disable compiler
-enrichment.
+`rust`, `go`, `python`, `javascript`, `typescript`, `java`, or `php` to restrict analysis. Add Git-style
+ignore patterns to `analysis.exclude` or `.gitshamanignore`. Set `analysis.enrichment` to `auto`
+to opt into compiler enrichment of the compatibility SQLite index.
 
-| Command                   | Purpose                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| `gitshaman init`          | Initialize the current Git worktree.                                                 |
-| `gitshaman analyze`       | Build source indexes and attempt embeddings.                                         |
-| `gitshaman viz`           | Serve the local source workspace and graph, and open a browser.                      |
-| `gitshaman parser [path]` | Inspect heuristic symbols and structure for a repository-relative file or directory. |
-| `gitshaman embed`         | Refresh embeddings for the current analysis.                                         |
-| `gitshaman version`       | Show CLI, index, and compiler component versions.                                    |
-| `gitshaman verify`        | Check packaged assets, SQLite indexes, and embedding compatibility.                  |
-| `gitshaman checksum`      | Refresh observed source checksums.                                                   |
-| `gitshaman share`         | Contribute a public commit to the curated collection through a GitHub PR.            |
+| Command                   | Purpose                                                                |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `gitshaman init`          | Initialize the current Git worktree.                                   |
+| `gitshaman analyze`       | Build structural indexes without embedding requests.                   |
+| `gitshaman query <text>`  | Retrieve cited source within a token budget, or navigate symbols.      |
+| `gitshaman mcp`           | Serve read-only agent tools over stdio.                                |
+| `gitshaman viz`           | Serve the local workspace and graph, and open a browser.               |
+| `gitshaman parser [path]` | Inspect extracted symbols for a repository-relative file or directory. |
+| `gitshaman embed`         | Generate or refresh optional embeddings for the current snapshot.      |
+| `gitshaman version`       | Show component versions.                                               |
+| `gitshaman verify`        | Check packaged assets, index integrity, and embedding compatibility.   |
+| `gitshaman checksum`      | Refresh observed source checksums.                                     |
+| `gitshaman share`         | Contribute a public commit through a GitHub PR.                        |
 
-All commands accept `--repo <directory>` and `--help`; `--json` is also available. Analysis reads the working tree
-by default; use `--committed` to analyze `HEAD`, `--no-embed` to skip embeddings, or `--force`
-to rebuild. Run `analyze` again after source changes. `viz` binds to `127.0.0.1` on an available
-port; use `--port 3001` to select a port or `--no-open` to print the URL without opening a browser.
-The local viz uses the same repository interface as gitshaman.com: editor, indexed file search,
-entities, guides, themes, and status bar. Files and indexes load from the authenticated local
-server. Source-file link sharing is unavailable for local repositories.
-Stop the server with Ctrl+C. MCP support is deferred.
+All commands accept `--repo <directory>` and `--help`; `--json` is also available.
 
-### Embeddings
+### Search, snapshots, and watch mode
 
-`gitshaman embed` converts chunks of the analyzed source code into embeddings: lists of numbers
-that represent the code's meaning. These vectors enable semantic search, so a query such as
-"where are failed connections retried?" can find relevant code even when it uses different words.
-The command stores generated vectors in `.gitshaman/` without modifying your source files.
+```bash
+gitshaman query "where is the token validated?" --max-tokens 2048
+gitshaman query authenticate --mode definition
+gitshaman query authenticate --mode callers
+gitshaman query "token validation" --anchors authenticate --scope src --max-tokens 1024
+gitshaman analyze --watch
+```
 
-`gitshaman analyze` already attempts to generate embeddings. Run `gitshaman embed` separately
-to refresh embeddings for the current analysis, or to generate them after an analysis that skipped
-this step. After changing source files, run `gitshaman analyze` again first; `embed` uses the
-existing analysis rather than reanalyzing the source.
+Query modes are `structural`, `hybrid`, `entities`, `definition`, `references`, `callers`, and `callees`.
+Use `gitshaman query "*" --mode entities` to obtain the bounded entity catalog and its confirmed
+relationships as JSON, or query a symbol name or stable ID with that mode.
+`--anchors` accepts comma-separated symbols; `--scope` restricts retrieval to a repository-relative
+file or directory. Hybrid mode requires compatible embeddings for the current snapshot.
 
-The default provider is Ollama at `http://127.0.0.1:11434`, using the `embeddinggemma` model.
-With Ollama running locally, source chunks are processed on your machine. Install the model and
-embed the analyzed source:
+Analysis reads the working tree by default. Use `--committed` to analyze `HEAD`, `--force` to
+rebuild, or `--with-embeddings` to request optional embeddings. `--no-embed` remains supported.
+Unchanged files reuse parsed records. Each successful analysis publishes an immutable generation;
+failed or cancelled analysis keeps the previous generation. Older version 1 snapshots are retained.
+Run `analyze` after edits, or keep `analyze --watch` running for automatic updates. Watch mode
+serializes rebuilds and excludes generated state from its source-directory watchers.
+
+Queries cite the indexed snapshot. MCP `read` returns that snapshot's source; use MCP `status`
+to compare it with the working tree. Ordinary queries report unknown working-tree freshness.
+Source-only resolution is partial: references currently cover resolved call sites, and ambiguous
+or unknown receiver types remain unresolved.
+
+`viz` binds to `127.0.0.1` on an available port; use `--port 3001` to select a port or `--no-open`
+to print the URL without opening a browser. It provides the shared editor, search, entities,
+guides, themes, and status bar through an authenticated local server. The workspace reports
+source changes since analysis. Stop the server or watcher with Ctrl+C.
+
+### MCP setup
+
+Start the stdio server directly with `gitshaman mcp --repo /path/to/repository`, or configure
+an MCP client to launch it:
+
+```json
+{
+  "mcpServers": {
+    "gitshaman": {
+      "command": "gitshaman",
+      "args": ["mcp", "--repo", "/absolute/path/to/repository"]
+    }
+  }
+}
+```
+
+Initialize and analyze the repository before connecting. Available tools are `query`, `definition`,
+`references`, `callers`, `callees`, `read`, `status`, `files`, `symbols`, and `search`. All are read-only. Query arguments include
+`anchors`, `knownSymbols`, `scope`, `maxTokens`, and `mode`; navigation tools also accept
+`sourcePath` and `line` for call-site disambiguation. Stdout carries JSON-RPC protocol messages.
+
+Use `files` to discover indexed paths, `symbols` to explore definitions and their resolved call
+graph, and `search` to find literal text with one-based line and column citations. These tools
+read the indexed snapshot, so re-run analysis to include working-tree edits.
+
+| Tool      | Example arguments                                                              | Behavior                                                                                                |
+| --------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `files`   | `{"scope":"src","limit":50,"offset":0}`                                        | Sorted paths, total count, and `nextOffset`.                                                            |
+| `symbols` | `{"scope":"src/auth.ts"}`                                                      | Symbol catalog; optional `query` filters definitions. Accepts the shared query arguments except `mode`. |
+| `search`  | `{"query":"verifyToken(token)","scope":"src","caseSensitive":true,"limit":50}` | Literal matches, one per line, with previews capped at 2000 characters and `nextOffset`.                |
+
+For `files` and `search`, `limit` defaults to 100 (maximum 200). Pass `nextOffset` as `offset`
+for another page; `null` means the last page. Pagination assumes the same snapshot: restart if
+the returned `snapshot` signature changes. `scope` selects an exact file or directory and its
+descendants. Omit it to cover all indexed files. Search is case-sensitive by default and treats
+punctuation literally.
+
+### Optional embeddings
+
+Structural analysis and queries make no provider requests. To enable semantic recall, configure
+a provider and generate embeddings explicitly with `embed` or `analyze --with-embeddings`.
+The default optional provider is Ollama at `http://127.0.0.1:11434`, using `embeddinggemma`:
 
 ```bash
 ollama pull embeddinggemma
 gitshaman embed
+gitshaman query "where are failed connections retried?" --mode hybrid --max-tokens 2048
 ```
 
-If Ollama is unavailable, `analyze` still produces structural indexes and reports skipped
-embeddings. Use `--no-embed` for structural analysis without provider requests. To use OpenRouter,
-set `embeddings.provider` to `openrouter`, configure `endpoint` and `model`, and set `apiKeyEnv`
-to the name of an environment variable containing the API key. With OpenRouter configured,
-source chunks are sent to that provider when embeddings run. Keep credentials in the environment.
-Embedding-based search also sends the search query to the configured provider to generate its vector.
+Run analysis again after source changes before embedding. `embed` uses the existing snapshot.
+Stable symbol-context chunks are cached by content, provider, model, and preprocessing. Vectors
+use compact SQ8 storage, with IVF candidate selection above 50,000 rows, and publish atomically.
+Quantization and IVF are approximate; their corpus-scale recall still needs measurement.
+
+If Ollama is unavailable during an explicitly requested embedding step in `analyze`, structural
+analysis remains usable and embeddings are reported as skipped. To use OpenRouter, set
+`embeddings.provider` to `openrouter`, configure `endpoint` and `model`, and set `apiKeyEnv` to
+the name of an environment variable containing the API key. Source chunks are sent to that
+provider when embeddings run; hybrid queries also send the query for embedding. Keep credentials
+in the environment.
+
+See the [engine documentation](packages/engine/README.md) for artifact formats, migration, and
+resolution limits, and the [benchmark instructions](scripts/bench/README.md) for reproducible runs.
 
 ### Share a public repository
 
@@ -109,7 +188,7 @@ Sharing requires analysis of the current committed snapshot and a commit already
 a public GitHub repository. Install the GitHub CLI and run `gh auth login` before submitting:
 
 ```bash
-gitshaman analyze --committed --no-embed
+gitshaman analyze --committed
 gitshaman share --dry-run
 gitshaman share
 ```
@@ -131,7 +210,8 @@ npm install
 npm run dev # http://localhost:3000
 ```
 
-Development prepares the SQL.js runtime and exposes the local corpus under `public/repos`.
+Development builds the native/WASM engine and bundled JavaScript worker, prepares the SQL.js
+runtime, and exposes the local corpus under `public/repos`.
 Run `npm run corpus:sync` to populate or refresh local curated snapshots. This corpus is separate
 from the `.gitshaman/` analysis created by the CLI in a target repository.
 
@@ -157,8 +237,10 @@ before publishing `android/workspace.json`; running the build does not deploy an
 The browser opens the Android source tree by default and exposes the manifest as a separate
 view. Search covers the listed core projects, with optional project scoping. Files larger than
 2 MiB, binary files, and filesystem symlinks are excluded; manifest copy/link mappings are
-resolved within the hosted source. Indexed content is limited to 64 KiB per file and references
-are text occurrences. Java, Kotlin, and AIDL type definitions use text heuristics rather than compiler bindings. The initial selection excludes device trees, kernels, and prebuilts.
+resolved within the hosted source. Rebuilt project indexes emit native structural artifacts; composite
+Android navigation continues through its existing adapter, where references are text occurrences
+and Java, Kotlin, and AIDL type definitions use text heuristics. The initial selection excludes
+device trees, kernels, and prebuilts.
 
 ## Testing
 
@@ -187,7 +269,8 @@ Run `npm run lint` separately for type, ESLint, formatting, guide prose, and Mar
 
 ## Build and deployment
 
-`npm run build` generates the guide registry, refreshes an out-of-date local corpus when needed,
+`npm run build` builds the native/WASM runtime and JavaScript worker, generates the guide registry,
+refreshes an out-of-date local corpus when needed,
 validates guides, stages shell assets, runs the static Next.js export, and writes a build report.
 
 Cloudflare Pages sets `CF_PAGES=1`, which skips local corpus generation and publishes the static
@@ -221,7 +304,9 @@ hash may need a one-time upload to establish an inventory. Per-repository logs r
 upload, verification times, and skipped/uploaded file counts. `R2_SYNC_CONCURRENCY` controls
 concurrent repositories (default 2); AWS CLI transfer settings control each upload pool.
 
-Local corpus indexing requires Node.js 22.22.2 or newer because it uses native `better-sqlite3`.
+Building the local corpus uses the pinned Rust indexer and requires Node.js 22.22.2 or newer
+for native `better-sqlite3`. Immutable blocks upload before engine manifests; Android project
+manifests are verified before the workspace pointer is published.
 
 Cloudflare Pages serves exported routes and assets before its `404.html` fallback. Unknown GitHub
 repository URLs reach the client app through `?github_path=...`. Do not add catch-all
@@ -232,8 +317,34 @@ To use the URL-hacking workflow, replace `github.com` with `gitshaman.com` in a 
 
 ## Architecture
 
-For curated repositories, GitShaman does expensive source analysis before deployment. Visitors download prebuilt snapshots and
-SQLite indexes; the application does not launch a language server for each session.
+Curated repositories are analyzed before deployment. Hosted search fetches verified immutable
+index blocks on demand in a JavaScript worker and ranks them with WASM. Local CLI and MCP queries
+use the same ranking core natively. Compatible SQLite artifacts remain available for symbol-only entity fallback, older snapshots,
+and optional compiler enrichment.
+
+### Exploration Graph
+
+Open **Exploration Graph** in the right sidebar beside **Guide**. Nodes represent repositories
+visited during exploration and their declared dependencies; revisiting a repository restores its
+saved workspace. Navigation order does not create edges. Edges require direct dependency evidence
+from manifests, version declarations, Git submodules, or equivalent checked-in build declarations.
+Historical derivation, architectural similarity, and indirect dependencies do not create edges.
+
+This repository graph is separate from the source-level Semantic Graph described below.
+
+### Entity relationships
+
+Open **Entities** to explore symbols, functions, types, and other indexed definitions as a directed
+graph. The repository index manifest references a compact entity catalog; the view loads it without
+scanning guide-linked source files. Search by symbol or path, select a node to inspect its signature,
+then use **Explore connections** to query its neighborhood or **Open source** to jump to its line.
+**Fit graph**, zoom controls, and **Overview** help navigate larger results.
+
+Nodes retain stable symbol IDs, so same-named functions in different files stay distinct. Arrows
+represent resolved calls with indexed call-site evidence; recursion and disconnected entities remain
+visible. Graph queries are bounded and show a limited-view indicator when more results exist. Older
+SQLite indexes can supply symbol nodes, but file-level relationships are not converted into symbol
+edges. Rebuild those indexes to get the native entity catalog and confirmed relationships.
 
 ### Build and corpus pipeline
 
@@ -242,14 +353,17 @@ flowchart TB
   subgraph Build["Prepare artifacts"]
     Guides["Markdown guides"] --> Registry["Guide registry"]
     Config["Curated repository config"] --> Snapshot["Source snapshots and manifests"]
-    Snapshot --> Analyze["Structural analysis"]
-    Analyze --> Index["code-index.sqlite"]
+    Snapshot --> Analyze["Rust / Tree-sitter analysis"]
+    Analyze --> Native["Version 2 manifest and immutable blocks"]
+    Analyze --> Index["Compatibility code-index.sqlite"]
     Snapshot --> Clangd["Optional clangd enrichment"]
     Commands["Native or generated compilation commands"] --> Clangd
     Clangd -->|definitions, references, hover, diagnostics, calls| Index
     Registry --> Shell["Static Next.js shell"]
+    Runtime["WASM runtime and bundled JavaScript worker"] --> Shell
     Snapshot --> Corpus["Prepared corpus"]
     Index --> Corpus
+    Native --> Corpus
   end
 
   subgraph Publish["Serve artifacts"]
@@ -262,9 +376,11 @@ flowchart TB
   Shell -->|website deployment| Pages
 ```
 
-The index schema currently supports files, symbols, references, file relationships, guide links,
+The compatibility SQLite schema supports files, symbols, references, file relationships, guide links,
 concepts, diagnostics, capability records, and full-text search. `code-index.sqlite` is versioned;
-the browser accepts compatible versions and falls back gracefully when an index is unavailable.
+the browser accepts compatible versions. Existing source downloads can be reindexed without
+downloading them again. Deployment verifies immutable blocks before publishing their index manifest;
+Android workspace pointers follow the verified project manifests.
 
 ### Browser workspace
 
@@ -276,10 +392,11 @@ flowchart TB
     Source{"Content source"}
     Source -->|local development| Local["Local /repos"]
     Source -->|production or remote preview| R2["Public R2 origin"]
-    Local --> Artifacts["Source files, manifests, and code-index.sqlite"]
+    Local --> Artifacts["Source, manifests, immutable blocks, compatibility SQLite"]
     R2 --> Artifacts
     Artifacts --> Files["Source files and manifests"]
-    Artifacts --> SQLJS["SQL.js index and bounded cache"]
+    Artifacts --> SQLJS["Compatibility SQL.js index"]
+    Artifacts --> Structural["JavaScript worker / WASM structural engine"]
   end
   Workspace --> Source
 
@@ -295,10 +412,12 @@ flowchart TB
   Workspace --> Guide
   Editor -->|read source| Files
   Editor --> Service["SemanticQueryService"]
-  Service --> Indexed["IndexedLanguageBackend"]
+  Service --> StructuralBackend["StructuralLanguageBackend"]
+  StructuralBackend --> Structural
+  Service --> Indexed["Legacy IndexedLanguageBackend"]
   Service --> Heuristic["HeuristicLanguageBackend"]
   Indexed --> SQLJS
-  Search --> SQLJS
+  Search --> Structural
   Graph --> SQLJS
 ```
 
@@ -312,35 +431,21 @@ revision, and source mode so local and remote artifacts do not overlap.
 sequenceDiagram
   participant Editor as Monaco editor
   participant Service as SemanticQueryService
-  participant Indexed as Indexed backend
-  participant SQLite as SQL.js index
-  participant Heuristic as Heuristic backend
+  participant Structural as Structural backend
+  participant Engine as Native API or WASM worker
+  participant Legacy as SQLite / heuristic backends
 
   Editor->>Service: Query with language and source context
-  Note over Service,Heuristic: Only query backends that support the capability
-  alt First useful result: definition, hover, document symbols, type members, include chains
-    Service->>Indexed: Query indexed data
-    Indexed->>SQLite: Read indexed records
-    SQLite-->>Indexed: Matching records
-    Indexed-->>Service: Result or no answer
-    opt No indexed answer and heuristic capability available
-      Service->>Heuristic: Query source context
-      Heuristic-->>Service: Best-effort result
-    end
-  else Merge results: references, relationships, diagnostics
-    par Query indexed backend
-      Service->>Indexed: Query indexed data
-      Indexed->>SQLite: Read indexed records
-      SQLite-->>Indexed: Matching records
-      Indexed-->>Service: Indexed results
-    and Query heuristic backend when supported
-      Service->>Heuristic: Query source context
-      Heuristic-->>Service: Best-effort results
-    end
-    Service->>Service: Merge and deduplicate
+  alt Structural source available
+    Service->>Structural: Definition, references, hover, symbols, or relationships
+    Structural->>Engine: Query indexed snapshot
+    Engine-->>Structural: Cited records and unresolved-call information
+    Structural-->>Service: Partial source-only result
+  else Older artifact or structural source unavailable
+    Service->>Legacy: Query supported capabilities
+    Legacy-->>Service: Indexed or best-effort result
   end
-  Note over Service: Backend failures are isolated and missing results may be empty
-  Service-->>Editor: Locations, hover, symbols, edges, or diagnostics
+  Service-->>Editor: Locations, hover, symbols, or relationships
 ```
 
 `SemanticQueryService` orders registered backends by capability and priority, isolates provider
@@ -348,9 +453,10 @@ failures, and exposes a shared query contract. Definitions, hover, and document 
 useful result. References, relationships, and diagnostics merge and deduplicate provider results.
 Type members and include chains require indexed data; diagnostics are available when the loaded index supports them.
 
-The indexed backend supports C, C++, Python, TypeScript, and JavaScript. Compiler-backed enrichment
-currently targets C-family repositories. Other languages continue to use indexed structural data and
-heuristic navigation where compiler data is unavailable.
+The structural backend parses C, C++, Rust, Go, Python, JavaScript, TypeScript, Java, and PHP.
+Source-only symbol resolution is partial and leaves ambiguous receivers unresolved. The existing
+SQLite backend remains available for older artifacts and symbol-only entity fallback. Optional compiler
+enrichment currently targets C-family repositories and enriches that compatibility view.
 
 ### Semantic graph
 
@@ -361,6 +467,13 @@ workspace path.
 
 ## Current scope and boundaries
 
+- Structural search supports nine source grammars. Non-call references and language-specific
+  import/receiver resolution are incomplete; ambiguous calls stay unresolved.
+- Incremental builds reuse parsing, but resolution and block export still run across the current
+  index. Affected-subgraph-only updates remain an optimization gate.
+- [Saved benchmark reports](benchmarks/) cover a fixture and pinned cJSON source. They are small
+  development judgments, not proof of superiority over Eulix. Matched Eulix comparisons, kernel-scale
+  speed and memory, and broad IVF recall remain unverified release gates.
 - C and C++ have the first compiler-backed enrichment path through `clangd`.
 - Generated source-only compilation commands are explicitly partial; native compilation databases in
   `build/` or `out/` take precedence.

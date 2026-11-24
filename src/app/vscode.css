@@ -1628,7 +1628,7 @@
     flex-direction: row !important;
     align-items: center !important;
     gap: 2px !important;
-    padding: 4px 56px 4px 8px !important;
+    padding: 4px 104px 4px 8px !important;
     border-bottom: 1px solid var(--vscode-border);
   }
 
@@ -1653,6 +1653,7 @@
   }
 
   .workspace-right-activity-bar {
+    width: auto;
     position: absolute;
     top: 0;
     right: 0;
@@ -1700,7 +1701,7 @@
     z-index: 4 !important;
   }
 
-  .repository-guide-sidebar {
+  .repository-right-sidebar {
     position: absolute;
     inset: 53px 0 0;
     width: 100% !important;
@@ -1726,13 +1727,10 @@
   }
 
   .repository-workspace .cursor-statusbar-left > :not(.cursor-statusbar-brand),
-  .repository-workspace
-    .cursor-statusbar-right
-    > :not(.cursor-statusbar-history):not(.cursor-statusbar-theme) {
+  .repository-workspace .cursor-statusbar-right > :not(.cursor-statusbar-theme) {
     display: none;
   }
 
-  .repository-workspace .cursor-statusbar-history,
   .repository-workspace .cursor-statusbar-theme {
     min-height: 44px;
     padding: 0 8px;

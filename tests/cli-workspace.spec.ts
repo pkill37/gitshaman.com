@@ -56,9 +56,7 @@ test('shared repository interface, local search, entities, theme, and stale stat
   await expect(page.getByRole('button', { name: 'Chat', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'File search', exact: true }).click();
-  await expect
-    .poll(() => wasmResponses)
-    .toEqual([{ status: 200, contentType: 'application/wasm' }]);
+  expect(wasmResponses).toEqual([]);
   await page.getByRole('searchbox', { name: 'Search all files' }).fill('auth');
   const results = page.getByRole('region', { name: 'Repository file search results' });
   await expect(results).toContainText('auth.ts');
@@ -68,14 +66,17 @@ test('shared repository interface, local search, entities, theme, and stale stat
   await page.getByRole('tab', { name: 'Source map', exact: true }).click();
   await page.getByRole('button', { name: 'Entities', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search entities' }).fill('TokenOptions');
-  const entity = page.locator('.explorar-entity-card').filter({ hasText: 'TokenOptions' }).first();
+  const entity = page.locator('.entity-graph-node').filter({ hasText: 'TokenOptions' }).first();
   await expect(entity).toBeVisible();
   await entity.click();
+  await page.getByRole('button', { name: 'Open source', exact: true }).click();
   await expect(page.locator('.monaco-editor').first()).toContainText('token.length');
   await page.getByRole('button', { name: 'Use light theme' }).click();
   await expect(page.locator('main.vscode-theme-light')).toBeVisible();
   fs.appendFileSync(path.join(root, 'src/auth.ts'), '\nexport const changed = true;');
-  await expect(page.getByRole('status')).toContainText('Source changed since analysis', {
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Source changed since analysis' })
+  ).toContainText('Source changed since analysis', {
     timeout: 20000,
   });
   await page.reload();

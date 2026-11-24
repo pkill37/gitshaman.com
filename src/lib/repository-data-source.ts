@@ -1,3 +1,4 @@
+import type { EngineQuery, EngineResponse } from '../../packages/engine/src/types';
 import type { AndroidWorkspaceSource } from './android/source';
 import type { FileNode } from '@/types';
 import type { LoadedCodeIndex } from './code-index';
@@ -12,6 +13,7 @@ export interface RepositoryDataSource {
   tree(): Promise<FileNode[]>;
   file(path: string, signal?: AbortSignal): Promise<FileFetchResult>;
   index(): Promise<LoadedCodeIndex>;
+  query?(request: EngineQuery, signal?: AbortSignal): Promise<EngineResponse>;
 }
 
 let source: RepositoryDataSource | undefined;

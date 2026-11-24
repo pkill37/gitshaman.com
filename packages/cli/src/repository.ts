@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import ignore from 'ignore';
 
-export const CLI_VERSION = '0.1.0';
+export const CLI_VERSION = '0.2.0';
 export const STATE = '.gitshaman';
 export type AnalysisSettings = {
   exclude: string[];
@@ -23,7 +23,7 @@ export type Config = {
 };
 export const DEFAULT_CONFIG: Config = {
   version: 1,
-  analysis: { exclude: [], languages: [], enrichment: 'auto' },
+  analysis: { exclude: [], languages: [], enrichment: 'off' },
   embeddings: { provider: 'ollama', model: 'embeddinggemma', endpoint: 'http://127.0.0.1:11434' },
 };
 export const sha256 = (value: string | Buffer): string =>
@@ -183,6 +183,7 @@ const LANGUAGE: Record<string, string> = {
   '.go': 'go',
   '.rs': 'rust',
   '.java': 'java',
+  '.php': 'php',
   '.md': 'markdown',
 };
 export function language(file: string): string {
@@ -252,7 +253,15 @@ export function hashes(root: string, files: string[]): Record<string, string> {
   return Object.fromEntries(files.map((file) => [file, sha256(readEligibleFile(root, file))]));
 }
 export function fingerprint(files: Record<string, string>, settings: AnalysisSettings): string {
-  return sha256(JSON.stringify({ version: CLI_VERSION, files, settings }));
+  return sha256(
+    JSON.stringify({
+      version: CLI_VERSION,
+      extractor: 'tree-sitter-v2.1',
+      entityCatalog: 1,
+      files,
+      settings,
+    })
+  );
 }
 export function withWriter<T>(root: string, action: () => T | Promise<T>): Promise<T> {
   const file = path.join(root, STATE, 'writer.lock');

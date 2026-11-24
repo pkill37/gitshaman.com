@@ -1,4 +1,5 @@
 'use client';
+import { getStructuralSearch, type StructuralSearch } from '@/lib/structural-search';
 import { useRef, useEffect, useMemo, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import FileTree from './FileTree';
@@ -322,6 +323,7 @@ export default function RepositoryWorkspaceExplorer({
   const [workspaceSearchLoading, setWorkspaceSearchLoading] = useState<boolean>(false);
   const [workspaceSearchError, setWorkspaceSearchError] = useState<string | null>(null);
   const [workspaceSearchHasMore, setWorkspaceSearchHasMore] = useState<boolean>(false);
+  const [structuralSearch, setStructuralSearch] = useState<StructuralSearch | null>(null);
   const [workspaceSearchIndex, setWorkspaceSearchIndex] = useState<LoadedCodeIndex | null>(null);
   const [workspaceSearchIndexLoading, setWorkspaceSearchIndexLoading] = useState(false);
   const [workspaceSearchIndexError, setWorkspaceSearchIndexError] = useState<string | null>(null);
@@ -360,6 +362,7 @@ export default function RepositoryWorkspaceExplorer({
     workspaceSearchPreviewCacheRef.current.clear();
     queueMicrotask(() => {
       setWorkspaceSearchIndex(null);
+      setStructuralSearch(null);
       setWorkspaceSearchIndexError(null);
       setWorkspaceSearchIndexLoading(false);
       setWorkspaceSearchIndexProgress(0);
@@ -537,6 +540,19 @@ export default function RepositoryWorkspaceExplorer({
       };
 
       try {
+        const structural = await getStructuralSearch(
+          owner || '',
+          repo || '',
+          selectedVersion,
+          fileSourceMode
+        );
+        if (cancelled || workspaceSearchIndexRequestIdRef.current !== requestId) return;
+        if (structural && layoutMode !== 'semantic') {
+          setStructuralSearch(structural);
+          setWorkspaceSearchIndexLoading(false);
+          setWorkspaceSearchIndexError(null);
+          return;
+        }
         const payload = await getCodeIndexFromStatic(owner || '', repo || '', selectedVersion, {
           sourceMode: fileSourceMode,
           onProgress: (progress) => {
@@ -656,7 +672,7 @@ export default function RepositoryWorkspaceExplorer({
         workspaceSearchIndexProgressFrameRef.current = null;
       }
     };
-  }, [owner, repo, selectedVersion, fileSourceMode, shouldLoadWorkspaceSearchIndex]);
+  }, [owner, repo, selectedVersion, fileSourceMode, shouldLoadWorkspaceSearchIndex, layoutMode]);
 
   useEffect(() => {
     // Use setTimeout to avoid synchronous setState in effect
@@ -1309,7 +1325,7 @@ export default function RepositoryWorkspaceExplorer({
       return;
     }
 
-    if (!workspaceSearchIndex && !androidSource) {
+    if (!workspaceSearchIndex && !androidSource && !structuralSearch) {
       queueMicrotask(() => {
         setWorkspaceSearchLoading(true);
         setWorkspaceSearchResults([]);
@@ -1326,6 +1342,26 @@ export default function RepositoryWorkspaceExplorer({
         setWorkspaceSearchError(null);
 
         try {
+          if (structuralSearch) {
+            const response = await structuralSearch.query(
+              { query: normalizedQuery, maxTokens: 4096, limit: 100 },
+              controller.signal
+            );
+            if (workspaceSearchResultsRequestIdRef.current !== requestId) return;
+            setWorkspaceSearchResults(
+              response.results.map((hit) => ({
+                file: hit.path,
+                line: hit.startLine,
+                column: 1,
+                preview: hit.snippet.split('\n').find((line) => line.trim()) || hit.name,
+                key: `${hit.path}:${hit.startLine}:${hit.id}`,
+                matchType: 'content' as const,
+                relevanceScore: hit.score,
+              }))
+            );
+            setWorkspaceSearchHasMore(!response.complete);
+            return;
+          }
           const indexedResults = androidSource
             ? await androidSource.search(
                 normalizedQuery,
@@ -1435,6 +1471,7 @@ export default function RepositoryWorkspaceExplorer({
     layoutMode,
     activeReferenceSearch,
     workspaceSearchIndex,
+    structuralSearch,
     workspaceSearchIndexError,
     workspaceSearchIndexLoading,
     workspaceSearchQuery,
@@ -1626,7 +1663,7 @@ export default function RepositoryWorkspaceExplorer({
     isSearchLoading: activeReferenceSearch?.isLoading ?? workspaceSearchLoading,
     isSearchIndexLoading: !activeReferenceSearch && workspaceSearchIndexLoading,
     isSearchIndexReady:
-      (!!workspaceSearchIndex || !!androidSource) &&
+      (!!workspaceSearchIndex || !!androidSource || !!structuralSearch) &&
       !workspaceSearchIndexLoading &&
       !workspaceSearchIndexError,
     searchIndexProgress: workspaceSearchIndexProgress,
@@ -1921,6 +1958,7 @@ export default function RepositoryWorkspaceExplorer({
                   workspaceFilePaths={workspaceFilePaths}
                   workspaceId={workspaceId}
                   codeIndex={workspaceSearchIndex}
+                  structuralSearch={structuralSearch}
                   androidSource={androidSource}
                   markdownViewMode={renderedActiveTab.viewMode}
                   onToggleMarkdownPreview={toggleMarkdownPreview}
@@ -1935,7 +1973,10 @@ export default function RepositoryWorkspaceExplorer({
               <div className="vscode-empty-state">
                 <div className="workspace-mobile-empty">
                   <h2>Choose where to explore</h2>
-                  <p>Browse this repository, open the guide, or revisit a stop in your history.</p>
+                  <p>
+                    Browse this repository, open the guide, or follow a relationship in your
+                    exploration graph.
+                  </p>
                   <button type="button" onClick={() => setMobileView('explorer')}>
                     Browse files
                   </button>

@@ -115,7 +115,7 @@ test('embedding cache, dimensions, semantic retrieval, and failure preserves exi
   const config = readConfig(root);
   config.embeddings.endpoint = `http://127.0.0.1:${address.port}`;
   writeJson(path.join(root, 'gitshaman.json'), config);
-  const snapshot = await analyze(root);
+  const snapshot = await analyze(root, { withEmbeddings: true });
   assert.equal(snapshot.embeddings, 'ready');
   const { directory } = currentGeneration(root);
   const count = requested;

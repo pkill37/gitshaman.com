@@ -20,7 +20,7 @@ import RightPanelRail from './components/RightPanelRail';
 import ExplorerIcon from './components/ExplorerIcon';
 import RepositoryRightPanel from './components/RepositoryRightPanel';
 import StatusBar from './components/StatusBar';
-import RepositoryHistory, { useRepositoryHistory } from './components/RepositoryHistory';
+import RepositoryHistory from './components/RepositoryHistory';
 import { useRepositoryGuide } from './useRepositoryGuide';
 import { getProjectConfig, createGenericGuide } from '@/lib/project-guides';
 import { parseGuideMarkdown } from '@/features/guides/parser';
@@ -51,7 +51,8 @@ const LEFT_PANE_WIDTH_STORAGE_KEY = 'repository-workspace-explorer-sidebar-width
 const GUIDE_SIDEBAR_OPEN_STORAGE_KEY = 'repository-explorer-guide-sidebar-open';
 const ACTIVE_CHAPTER_STORAGE_KEY_PREFIX = 'repository-explorer-active-chapter';
 const WORKSPACE_THEME_STORAGE_KEY = 'repository-workspace-explorer-theme';
-const HISTORY_OPEN_STORAGE_KEY = 'repository-explorer-history-open';
+const RIGHT_PANEL_STORAGE_KEY = 'repository-explorer-right-panel';
+type RightPanel = 'guide' | 'exploration' | null;
 let navigationNonceCounter = 0;
 
 const subscribeToHydration = () => () => {};
@@ -154,16 +155,6 @@ export default function RepositoryExplorerClient({
   const [guideLocation, setGuideLocation] = useState('');
   const [mode, setMode] = useState<'editor' | 'search' | 'entities' | 'semantic' | null>('editor');
   const [mobileExplorerRequest, setMobileExplorerRequest] = useState(0);
-  const history = useRepositoryHistory();
-  const [savedHistoryOpen, setHistoryOpen] = useState(() => {
-    try {
-      return (
-        typeof window === 'undefined' || localStorage.getItem(HISTORY_OPEN_STORAGE_KEY) !== 'false'
-      );
-    } catch {
-      return true;
-    }
-  });
   // This value is calculated by the Server Component and serialized into the
   // RSC payload, so the server render and hydration render use the same source.
   const [fileSourceMode, setFileSourceMode] = useState<CuratedRepoSourceMode>(initialSourceMode);
@@ -219,29 +210,21 @@ export default function RepositoryExplorerClient({
     () => false
   );
   const workspaceTheme = hasHydrated ? savedWorkspaceTheme : 'dark';
-  const historyOpen = hasHydrated ? savedHistoryOpen : true;
-  useEffect(() => {
-    if (!hasHydrated) return;
+  const [savedRightPanel, setRightPanel] = useState<RightPanel>(() => {
     try {
-      localStorage.setItem(HISTORY_OPEN_STORAGE_KEY, String(savedHistoryOpen));
+      if (typeof window === 'undefined') return 'guide';
+      const saved = localStorage.getItem(RIGHT_PANEL_STORAGE_KEY);
+      if (saved === 'guide' || saved === 'exploration') return saved;
+      if (saved === 'closed') return null;
+      return localStorage.getItem(GUIDE_SIDEBAR_OPEN_STORAGE_KEY) === 'false' ? null : 'guide';
     } catch {
-      // The control still works when browser storage is unavailable.
+      return 'guide';
     }
-  }, [hasHydrated, savedHistoryOpen]);
-  const [savedGuideSidebarOpen, setIsGuideSidebarOpen] = useState(() => {
-    try {
-      if (typeof window === 'undefined') return true;
-      const savedGuideSidebarOpen = localStorage.getItem(GUIDE_SIDEBAR_OPEN_STORAGE_KEY);
-      if (savedGuideSidebarOpen === 'true' || savedGuideSidebarOpen === 'false') {
-        return savedGuideSidebarOpen === 'true';
-      }
-    } catch {
-      // Keep the default visible sidebar.
-    }
-    return true;
   });
-  // The server and hydration pass must render the same sidebar structure.
-  const isGuideSidebarOpen = hasHydrated ? savedGuideSidebarOpen : true;
+  // Keep the server and hydration pass consistent, then restore the selected panel.
+  const rightPanel = hasHydrated ? savedRightPanel : 'guide';
+  const isRightSidebarOpen = rightPanel !== null;
+  const isGuideSidebarOpen = rightPanel === 'guide';
   const [savedLeftPaneWidth, setLeftPaneWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(LEFT_PANE_WIDTH_STORAGE_KEY));
@@ -266,7 +249,7 @@ export default function RepositoryExplorerClient({
       // Resizing remains available without persistence.
     }
   }, [hasHydrated, savedLeftPaneWidth]);
-  // Keep EntityView mounted once first activated to preserve per-chapter cache
+  // Keep EntityView mounted once first activated to preserve indexed graph queries
   const [entitiesMounted, setEntitiesMounted] = useState(false);
   const urlInitialFile = useMemo<InitialFileTarget | null>(() => {
     const requestedFile = searchParams.get('file')?.trim() || effectiveDirectTarget?.filePath;
@@ -329,7 +312,7 @@ export default function RepositoryExplorerClient({
         searchScope,
         repoTarget,
       });
-      if (window.innerWidth < 1024) setIsGuideSidebarOpen(false);
+      if (window.innerWidth < 1024) setRightPanel(null);
       if (navigateToRepoTarget(fileId, searchPattern, scrollToLine, repoTarget)) {
         return;
       }
@@ -498,14 +481,6 @@ export default function RepositoryExplorerClient({
     }
   }, [activeChapterId, activeChapterStorageKey, hasHydrated]);
 
-  const chapterMapEntries = useMemo(
-    () =>
-      guideSections.map((section) => ({
-        id: section.id,
-        files: section.narrativePaths ?? [],
-      })),
-    [guideSections]
-  );
   const handleSourceModeChange = useCallback((sourceMode: CuratedRepoSourceMode) => {
     const normalizedSourceMode = normalizeCuratedRepoSourceMode(sourceMode);
     setFileSourceMode(normalizedSourceMode);
@@ -519,11 +494,11 @@ export default function RepositoryExplorerClient({
   useEffect(() => {
     if (!hasHydrated) return;
     try {
-      localStorage.setItem(GUIDE_SIDEBAR_OPEN_STORAGE_KEY, String(savedGuideSidebarOpen));
+      localStorage.setItem(RIGHT_PANEL_STORAGE_KEY, savedRightPanel ?? 'closed');
     } catch {
       // Ignore storage failures.
     }
-  }, [hasHydrated, savedGuideSidebarOpen]);
+  }, [hasHydrated, savedRightPanel]);
 
   useEffect(() => {
     let cancelled = false;
@@ -718,7 +693,7 @@ export default function RepositoryExplorerClient({
                     setEntitiesMounted(true);
                   }
                   if (window.innerWidth < 1024) {
-                    setIsGuideSidebarOpen(false);
+                    setRightPanel(null);
                     setMode(tab.id as typeof mode);
                     if (tab.id === 'editor' || tab.id === 'search') {
                       setMobileExplorerRequest((request) => request + 1);
@@ -851,7 +826,7 @@ export default function RepositoryExplorerClient({
             />
           </div>
 
-          {/* Entities context — kept mounted to preserve per-chapter cache */}
+          {/* Entities context — kept mounted to preserve indexed graph queries */}
           <div
             hidden={mode !== 'entities'}
             className="repository-panel-entities"
@@ -872,10 +847,12 @@ export default function RepositoryExplorerClient({
               <EntityView
                 owner={owner}
                 repo={repo}
+                revision={
+                  requestedBranch ||
+                  (identifier === `${owner}~${repo}` ? currentBranch : undefined) ||
+                  projectConfig?.defaultRevision
+                }
                 onOpenFile={handleOpenFileInCurrentMode}
-                activeChapterId={activeChapterId}
-                chapterMapEntries={chapterMapEntries}
-                guideSections={guideSections}
                 isActive={mode === 'entities'}
                 sourceMode={fileSourceMode}
                 searchQuery={sidebarSearchQuery}
@@ -885,13 +862,17 @@ export default function RepositoryExplorerClient({
           </div>
         </div>
 
-        {/* ── Guide resize handle ── */}
-        {isGuideSidebarOpen && (
+        {/* ── Right sidebar resize handle ── */}
+        {isRightSidebarOpen && (
           <div
             className="repository-guide-resizer"
             role="separator"
             aria-orientation="vertical"
-            aria-label="Resize guide sidebar"
+            aria-label={
+              rightPanel === 'exploration'
+                ? 'Resize exploration graph sidebar'
+                : 'Resize guide sidebar'
+            }
             aria-valuemin={GUIDE_MIN_WIDTH}
             aria-valuemax={GUIDE_MAX_WIDTH}
             aria-valuenow={guideWidth}
@@ -921,16 +902,15 @@ export default function RepositoryExplorerClient({
           />
         )}
 
-        {/* ── Persistent guide sidebar ── */}
+        {/* ── Persistent right sidebar ── */}
         <div
-          id="repository-guide-panel"
-          className="repository-guide-sidebar"
+          className="repository-right-sidebar"
           style={{
             width: guideWidth,
             minWidth: GUIDE_MIN_WIDTH,
             maxWidth: `min(${GUIDE_MAX_WIDTH}px, calc(100vw - 48px))`,
             height: '100%',
-            display: isGuideSidebarOpen ? 'flex' : 'none',
+            display: isRightSidebarOpen ? 'flex' : 'none',
             flexDirection: 'column',
             overflow: 'hidden',
             flexShrink: 0,
@@ -938,24 +918,39 @@ export default function RepositoryExplorerClient({
             transition: 'width 0.18s ease',
           }}
         >
-          <div
-            hidden={!isGuideSidebarOpen}
-            style={{
-              flex: 1,
-              minHeight: 0,
-              overflow: 'hidden',
-              display: isGuideSidebarOpen ? 'flex' : 'none',
-              flexDirection: 'column',
-            }}
+          <RepositoryRightPanel
+            onClose={() => setRightPanel(null)}
+            closeLabel={
+              rightPanel === 'exploration' ? 'Hide exploration graph sidebar' : 'Hide guide sidebar'
+            }
           >
-            <RepositoryRightPanel onClose={() => setIsGuideSidebarOpen(false)}>
+            <div
+              id="repository-guide-panel"
+              className="repository-guide-sidebar"
+              hidden={!isGuideSidebarOpen}
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflow: 'hidden',
+                display: isGuideSidebarOpen ? 'flex' : 'none',
+                flexDirection: 'column',
+              }}
+            >
               <GuidePanel
                 sections={guideSections}
                 activeChapterId={activeChapterId}
                 onActiveChapterChange={setActiveChapterId}
               />
-            </RepositoryRightPanel>
-          </div>
+            </div>
+            <RepositoryHistory
+              expanded={rightPanel === 'exploration'}
+              owner={owner}
+              repo={repo}
+              file={guideLocation}
+              targetFile={effectiveDirectTarget?.filePath}
+              branch={identifier === `${owner}~${repo}` ? statusBranch : requestedBranch || ''}
+            />
+          </RepositoryRightPanel>
         </div>
         <RightPanelRail
           tabs={[
@@ -965,23 +960,20 @@ export default function RepositoryExplorerClient({
               controls: 'repository-guide-panel',
               icon: <ExplorerIcon kind="book" size={20} />,
             },
+            {
+              id: 'exploration',
+              label: 'Exploration Graph',
+              controls: 'repository-exploration-panel',
+              icon: <ExplorerIcon kind="graph" size={20} />,
+            },
           ]}
-          activePanel={isGuideSidebarOpen ? 'guide' : null}
-          onSelect={() => setIsGuideSidebarOpen((open) => !open)}
+          activePanel={rightPanel}
+          onSelect={(id) =>
+            setRightPanel((current) => (current === id ? null : (id as RightPanel)))
+          }
         />
       </div>
-      <RepositoryHistory
-        expanded={historyOpen}
-        owner={owner}
-        repo={repo}
-        file={guideLocation}
-        targetFile={effectiveDirectTarget?.filePath}
-        branch={identifier === `${owner}~${repo}` ? statusBranch : requestedBranch || ''}
-      />
       <StatusBar
-        historyCount={history.length}
-        historyExpanded={historyOpen}
-        onHistoryToggle={() => setHistoryOpen((open) => !open)}
         repoLabel={repoLabel}
         branch={statusBranch}
         sourceMode={showDevSourceMode ? fileSourceMode : undefined}

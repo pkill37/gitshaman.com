@@ -3,7 +3,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import Database from 'better-sqlite3';
-import { buildCodeIndex, type FileTreeNode } from '../../../scripts/code-index-builder';
+import type { FileTreeNode } from '../../../scripts/code-index-builder';
+import { buildEngine, artifactDirectory } from '../../engine/src/native';
+import { exportCompatibilityIndex } from '../../engine/src/compatibility';
+import type { EngineDocument, EngineStats } from '../../engine/src/types';
 import { enrichCodeIndexWithClangd } from '../../../scripts/clangd-semantic-index';
 import { CODE_INDEX_VERSION } from '../../../src/lib/code-index';
 import {
@@ -23,9 +26,10 @@ import {
   type Config,
 } from './repository';
 import { embedGeneration, embeddingSignature } from './embeddings';
+import { vectorPointer } from './vector-index';
 
 export type Snapshot = {
-  version: 1;
+  version: 1 | 2;
   generation: string;
   signature: string;
   rootIdentity: string;
@@ -44,6 +48,7 @@ export type Snapshot = {
   };
   capabilities: Array<Record<string, unknown>>;
   embeddings: 'pending' | 'ready' | 'skipped';
+  engine?: { version: 2; stats: EngineStats };
 };
 const logger = {
   log: (message: string) => process.stderr.write(`${message}\n`),
@@ -62,7 +67,7 @@ export function currentGeneration(root: string): { directory: string; snapshot: 
     throw new Error('Invalid snapshot pointer.');
   const directory = path.join(root, STATE, 'generations', generation);
   const snapshot = readJson<Snapshot>(path.join(directory, 'snapshot.json'));
-  if (!snapshot || snapshot.version !== 1 || snapshot.generation !== generation)
+  if (!snapshot || ![1, 2].includes(snapshot.version) || snapshot.generation !== generation)
     throw new Error('Incompatible snapshot. Run gitshaman analyze.');
   return { directory, snapshot };
 }
@@ -88,32 +93,44 @@ export function fileTree(files: string[]): FileTreeNode[] {
   }
   return tree;
 }
-function createRetrieval(directory: string, source: string, files: string[]): void {
+function createRetrieval(directory: string): void {
   const db = new Database(path.join(directory, 'retrieval.sqlite'));
+  const index = new Database(path.join(directory, 'engine', 'build.sqlite'), {
+    readonly: true,
+  });
   try {
     db.exec(`CREATE TABLE Chunks(Id INTEGER PRIMARY KEY, Path TEXT NOT NULL, StartLine INTEGER NOT NULL, EndLine INTEGER NOT NULL, Content TEXT NOT NULL, Hash TEXT NOT NULL);
       CREATE VIRTUAL TABLE ChunkSearch USING fts5(Content, Path, content='Chunks', content_rowid='Id');
+      CREATE TABLE ChunkIds(ChunkId INTEGER PRIMARY KEY, StableId TEXT UNIQUE NOT NULL);
       CREATE TABLE Vectors(ChunkId INTEGER PRIMARY KEY, Vector TEXT NOT NULL);
       CREATE TABLE EmbeddingMetadata(Signature TEXT NOT NULL, Dimension INTEGER NOT NULL);`);
     const insert = db.prepare(
-      'INSERT INTO Chunks(Path, StartLine, EndLine, Content, Hash) VALUES (?, ?, ?, ?, ?)'
+      'INSERT INTO Chunks(Path,StartLine,EndLine,Content,Hash) VALUES(?,?,?,?,?)'
     );
-    const search = db.prepare('INSERT INTO ChunkSearch(rowid, Content, Path) VALUES (?, ?, ?)');
+    const search = db.prepare('INSERT INTO ChunkSearch(rowid, Content, Path) VALUES(?,?,?)');
+    const identity = db.prepare('INSERT INTO ChunkIds VALUES(?,?)');
     db.transaction(() => {
-      for (const file of files) {
-        const lines = readEligibleFile(source, file)
-          .subarray(0, 64 * 1024)
-          .toString('utf8')
-          .split('\n');
-        for (let start = 0; start < lines.length; start += 70) {
-          const end = Math.min(start + 80, lines.length);
-          const content = lines.slice(start, end).join('\n');
-          const row = insert.run(file, start + 1, end, content, sha256(content));
-          search.run(row.lastInsertRowid, content, file);
-        }
+      for (const row of index.prepare('SELECT Data FROM Documents ORDER BY Id').iterate()) {
+        const doc = JSON.parse(String(row.Data)) as EngineDocument;
+        const source = fs.readFileSync(
+          path.join(directory, 'engine', 'blocks', doc.contentHash),
+          'utf8'
+        );
+        // Context is stable across line shifts, and is part of the embedding cache key.
+        const content = `${doc.path}\n${doc.qualifiedName}\n${doc.signature}\n${source}`;
+        const id = insert.run(
+          doc.path,
+          doc.startLine,
+          doc.endLine,
+          content,
+          sha256(content)
+        ).lastInsertRowid;
+        search.run(id, content, doc.path);
+        identity.run(id, doc.id);
       }
     })();
   } finally {
+    index.close();
     db.close();
   }
 }
@@ -180,6 +197,13 @@ async function updateEmbeddings(
 }
 
 function hasCompatibleEmbeddings(directory: string, config: Config): boolean {
+  if (fs.existsSync(path.join(directory, 'engine', 'manifest.json'))) {
+    try {
+      return vectorPointer(directory).signature === embeddingSignature(config);
+    } catch {
+      return false;
+    }
+  }
   const db = new Database(path.join(directory, 'retrieval.sqlite'), { readonly: true });
   try {
     return (
@@ -193,7 +217,13 @@ function hasCompatibleEmbeddings(directory: string, config: Config): boolean {
 
 export async function analyze(
   root: string,
-  options: { committed?: boolean; noEmbed?: boolean; force?: boolean; signal?: AbortSignal } = {}
+  options: {
+    committed?: boolean;
+    noEmbed?: boolean;
+    withEmbeddings?: boolean;
+    force?: boolean;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<Snapshot & { unchanged?: boolean }> {
   return withWriter(root, async () => {
     const started = Date.now();
@@ -216,14 +246,7 @@ export async function analyze(
       const selected = options.committed
         ? committedSources(root, source, commit, config)
         : workingFiles(root, config.analysis);
-      if (!options.committed) {
-        for (const file of selected.files) {
-          const target = path.join(source, file);
-          fs.mkdirSync(path.dirname(target), { recursive: true });
-          fs.writeFileSync(target, readEligibleFile(root, file));
-        }
-      }
-      const fileHashes = hashes(source, selected.files);
+      const fileHashes = hashes(options.committed ? source : root, selected.files);
       const signature = fingerprint(fileHashes, config.analysis);
       let previous: Snapshot | undefined;
       try {
@@ -233,12 +256,14 @@ export async function analyze(
       }
       if (
         !options.force &&
+        previous?.version === 2 &&
         previous?.signature === signature &&
         previous.committed === !!options.committed &&
         previous.commit === commit
       ) {
         const previousDirectory = path.join(root, STATE, 'generations', previous.generation);
         if (
+          options.withEmbeddings &&
           !options.noEmbed &&
           (previous.embeddings !== 'ready' || !hasCompatibleEmbeddings(previousDirectory, config))
         ) {
@@ -247,11 +272,53 @@ export async function analyze(
         }
         return { ...previous, unchanged: true };
       }
-      const stats = buildCodeIndex(source, fileTree(selected.files), signature, logger, {
-        outputPath: path.join(directory, 'code-index.sqlite'),
-        identity: { owner: 'local', repo: path.basename(root), revision: commit || 'working-tree' },
+      if (!options.committed) {
+        const previousSource = previous
+          ? path.join(root, STATE, 'generations', previous.generation, 'source')
+          : null;
+        for (const file of selected.files) {
+          options.signal?.throwIfAborted();
+          const target = path.join(source, file);
+          fs.mkdirSync(path.dirname(target), { recursive: true });
+          if (
+            previousSource &&
+            previous?.files[file] === fileHashes[file] &&
+            fs.existsSync(path.join(previousSource, file))
+          ) {
+            try {
+              fs.linkSync(path.join(previousSource, file), target);
+            } catch {
+              fs.copyFileSync(path.join(previousSource, file), target);
+            }
+          } else fs.writeFileSync(target, readEligibleFile(root, file));
+        }
+      }
+      const engineManifest = await buildEngine(
+        {
+          root: source,
+          output: artifactDirectory(directory),
+          cache: path.join(root, STATE, 'cache/parser'),
+          signature,
+          files: selected.files.map((file) => ({ path: file, hash: fileHashes[file] })),
+          force: options.force,
+        },
+        options.signal
+      );
+      exportCompatibilityIndex({
         includeGuides: false,
+        artifact: artifactDirectory(directory),
+        source,
+        output: path.join(directory, 'code-index.sqlite'),
+        manifest: engineManifest,
+        owner: 'local',
+        repo: path.basename(root),
+        revision: commit || 'working-tree',
       });
+      const stats = {
+        ...engineManifest.stats,
+        truncatedFileCount: 0,
+        dbPath: path.join(directory, 'code-index.sqlite'),
+      };
       options.signal?.throwIfAborted();
       if (config.analysis.enrichment === 'auto') {
         await enrichCodeIndexWithClangd(source, stats.dbPath, logger, {
@@ -277,9 +344,10 @@ export async function analyze(
       } finally {
         db.close();
       }
-      createRetrieval(directory, source, selected.files);
+      createRetrieval(directory);
       const snapshot: Snapshot = {
-        version: 1,
+        version: 2,
+        engine: { version: 2, stats: engineManifest.stats },
         generation,
         signature,
         rootIdentity: sha256(root),
@@ -299,7 +367,7 @@ export async function analyze(
         capabilities,
         embeddings: 'pending',
       };
-      if (!options.noEmbed) {
+      if (options.withEmbeddings && !options.noEmbed) {
         await updateEmbeddings(root, directory, snapshot, config, options.signal);
       } else snapshot.embeddings = 'skipped';
       snapshot.stats.durationMs = Date.now() - started;
@@ -349,7 +417,8 @@ export function componentVersions(): Record<string, unknown> {
   return {
     cli: CLI_VERSION,
     index: CODE_INDEX_VERSION,
-    parser: 'gitshaman-structural',
+    parser: 'tree-sitter-v2.1',
+    artifact: 2,
     node: process.version,
   };
 }

@@ -45,6 +45,9 @@ jobs:
           sudo apt-get install --yes clangd
       - name: Check Cloudflare Pages Functions bundling
         run: npm run curated:generate && npm run test:pages-functions
+      - name: Install pinned Rust and WASM toolchains
+        run: rustup show
+      - run: npm run engine:test
       - run: npm test
       - name: Upload test reports
         if: ${{ !cancelled() }}

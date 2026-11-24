@@ -8,6 +8,7 @@ import { STATE, sha256, type Config } from './repository';
 export function embeddingSignature(config: Config): string {
   return sha256(
     JSON.stringify({
+      preprocessing: 'symbol-context-v2',
       provider: config.embeddings.provider,
       endpoint: config.embeddings.endpoint,
       model: config.embeddings.model,
@@ -111,6 +112,9 @@ export async function embedGeneration(
   config: Config,
   signal?: AbortSignal
 ): Promise<{ chunks: number; reused: number; dimension: number }> {
+  if (fs.existsSync(path.join(directory, 'engine', 'manifest.json'))) {
+    return (await import('./vector-index')).embedNativeGeneration(root, directory, config, signal);
+  }
   const original = path.join(directory, 'retrieval.sqlite');
   const temporary = path.join(directory, `vectors-${crypto.randomUUID()}.sqlite`);
   let db: InstanceType<typeof Database> | undefined;

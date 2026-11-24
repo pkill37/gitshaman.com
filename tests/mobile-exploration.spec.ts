@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { routeCorpusRepository } from './helpers/corpus-routing';
 
-test('mobile exploration uses bottom history and top workspace controls @mobile', async ({
+test('mobile exploration uses a right sidebar graph tab and top workspace controls @mobile', async ({
   page,
 }) => {
   test.setTimeout(60000);
@@ -29,14 +29,15 @@ test('mobile exploration uses bottom history and top workspace controls @mobile'
     files: { 'nptl/pthread_create.c': 'int pthread_create(void) { return 0; }\n' },
   });
   await page.goto('/cpython/');
-  const history = page.getByRole('navigation', { name: 'Navigation History' });
-  await expect(history).toHaveCount(0);
+  const history = page.getByRole('navigation', { name: 'Exploration Graph' });
+  await expect(history).toBeHidden();
   await expect(page.locator('.mobile-nav-bar')).toHaveCount(0);
   const statusBar = page.getByRole('region', { name: 'Workspace status bar' });
   await expect(statusBar).toBeVisible();
-  await expect(
-    statusBar.getByRole('button', { name: 'Navigation History 1', exact: true })
-  ).toBeVisible();
+  await expect(statusBar.getByRole('button', { name: /Exploration Graph/ })).toHaveCount(0);
+  const rail = page.getByRole('navigation', { name: 'Right sidebar panels' });
+  const graphTab = rail.getByRole('button', { name: 'Exploration Graph', exact: true });
+  await expect(graphTab).toBeVisible();
   const guide = page.locator('.repository-guide-sidebar');
   await expect(guide).toBeVisible();
   await expect
@@ -58,26 +59,38 @@ test('mobile exploration uses bottom history and top workspace controls @mobile'
     .first()
     .click();
   await expect(page).toHaveURL(/\/gnu-c-library\/\?/);
-  await expect(history.locator('a')).toHaveCount(2);
+  await graphTab.click();
+  await expect(history.locator('[data-explored]')).toHaveCount(2);
   const historyBox = (await history.boundingBox())!;
   const statusBox = (await statusBar.boundingBox())!;
-  expect(Math.round(historyBox.y + historyBox.height)).toBe(Math.round(statusBox.y));
-  await history.locator('a').first().click();
+  expect(Math.round(historyBox.y + historyBox.height)).toBeLessThanOrEqual(Math.round(statusBox.y));
+  expect(historyBox.height).toBeGreaterThan(page.viewportSize()!.height / 2);
+  await expect(guide).toBeHidden();
+  await history.locator('[data-node-id="python/cpython"] a').click();
   await expect(page).toHaveURL(/\/cpython\//);
-  await expect(history.locator('a')).toHaveCount(3);
-  await expect(history.locator('.repository-history-arrow')).toHaveCount(2);
-  const timeline = history.locator('#repository-history-previews');
+  await expect(history.locator('[data-explored]')).toHaveCount(2);
+  await expect(
+    history.locator(
+      'polyline[data-source="microsoft/typescript-go"][data-target="microsoft/typescript"]'
+    )
+  ).toHaveCount(1);
+  const timeline = history.locator('.exploration-viewport');
   await expect(timeline).toHaveCSS('overflow-x', 'auto');
-  await expect(page.getByRole('button', { name: 'Browse files', exact: true })).toBeVisible();
-  await statusBar.getByRole('button', { name: 'Navigation History 3', exact: true }).click();
+  await graphTab.click();
   await expect(history).toBeHidden();
   await page.reload();
-  await expect(
-    statusBar.getByRole('button', { name: 'Navigation History 3', exact: true })
-  ).toHaveAttribute('aria-expanded', 'false');
+  await expect(graphTab).toHaveAttribute('aria-expanded', 'false');
   await expect(history).toBeHidden();
-  await statusBar.getByRole('button', { name: 'Navigation History 3', exact: true }).click();
-  await expect(history.locator('#repository-history-previews')).toBeVisible();
+  await graphTab.focus();
+  await graphTab.press('Enter');
+  await expect(history.locator('.exploration-viewport')).toBeVisible();
+  await expect(history.locator('.exploration-toolbar')).toContainText('2 explored');
+  await rail.getByRole('button', { name: 'Guide', exact: true }).click();
+  await expect(guide).toBeVisible();
+  await expect(history).toBeHidden();
+  await graphTab.click();
+  await expect(guide).toBeHidden();
+  await expect(history).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true
   );

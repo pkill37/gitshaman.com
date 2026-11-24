@@ -408,6 +408,9 @@ export async function runAwsSync(
       ]);
       const keys = Object.keys(local.files);
       const changed = selectUploads(local.files, remote, published);
+      const pointers = changed.filter(
+        (key) => key === 'android/workspace.json' || /(?:^|\/)engine\/manifest\.json$/.test(key)
+      );
       counts.corpusFiles += keys.length;
       counts.corpusBytes += local.bytes;
       console.log(
@@ -420,9 +423,9 @@ export async function runAwsSync(
         try {
           // Stage only the diff. Recursive cp deliberately uploads same-size edits,
           // and uses one AWS transfer pool instead of one process per file.
-          const source = changed.length === keys.length ? dir : staging;
+          const source = changed.length === keys.length && pointers.length === 0 ? dir : staging;
           if (source === staging) {
-            for (const key of changed) {
+            for (const key of changed.filter((key) => !pointers.includes(key))) {
               const target = path.join(staging, key);
               await fs.promises.mkdir(path.dirname(target), { recursive: true });
               await fs.promises.symlink(path.join(dir, key), target);
@@ -449,32 +452,47 @@ export async function runAwsSync(
         console.log(`[${label}] upload ${((Date.now() - uploadStarted) / 1000).toFixed(1)}s`);
         const verifyStarted = Date.now();
         verified = await listRemoteArtifacts(env, prefix);
-        const pointer = 'android/workspace.json';
-        // Publish the mutable pointer only after every immutable source/index object is verified.
         verifyArtifacts(
-          keys.filter((key) => key !== pointer),
+          keys.filter((key) => !pointers.includes(key)),
           local.files,
           verified,
           prefix
         );
-        if (changed.includes(pointer)) {
+        // Publish manifests only after their immutable blocks have been verified.
+        // Android's workspace pointer follows its per-project engine manifests.
+        for (const key of pointers.sort(
+          (a, b) =>
+            Number(a === 'android/workspace.json') - Number(b === 'android/workspace.json') ||
+            a.localeCompare(b)
+        )) {
+          if (key === 'android/workspace.json') {
+            verified = await listRemoteArtifacts(env, prefix);
+            verifyArtifacts(
+              keys.filter((key) => key !== 'android/workspace.json'),
+              local.files,
+              verified,
+              prefix
+            );
+          }
           await syncPhase(
             [
               's3',
               'cp',
-              path.join(dir, pointer),
-              `${buildRepoBucketPrefix(env.bucketName, repo)}${pointer}`,
+              path.join(dir, key),
+              `s3://${env.bucketName}/${prefix}${key}`,
               '--content-type',
               'application/json',
               '--cache-control',
               'no-cache',
             ],
             env,
-            `Publish Android workspace ${label}`
+            `Publish index manifest ${label}`
           );
-          verified = await listRemoteArtifacts(env, prefix);
         }
-        verifyArtifacts(keys, local.files, verified, prefix);
+        if (pointers.length) {
+          verified = await listRemoteArtifacts(env, prefix);
+          verifyArtifacts(keys, local.files, verified, prefix);
+        }
         console.log(`[${label}] verification ${((Date.now() - verifyStarted) / 1000).toFixed(1)}s`);
         uploaded += changed.length;
         uploadedBytes += changed.reduce((sum, key) => sum + local.files[key].size, 0);

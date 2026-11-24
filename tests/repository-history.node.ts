@@ -6,7 +6,7 @@ import {
   recordRepositoryVisit,
 } from '../src/lib/repository-history';
 
-test('repository trail retains all visits when jumping back and updates the latest file', () => {
+test('repository graph keeps unique nodes when returning and updates the saved file', () => {
   const python = createRepositoryVisit('python', 'cpython', 'Python/ceval.c', 'v3.14.0', '');
   const linux = createRepositoryVisit('torvalds', 'linux', 'kernel/fork.c', 'v6.1', '');
   let history = recordRepositoryVisit([], python);
@@ -22,9 +22,9 @@ test('repository trail retains all visits when jumping back and updates the late
   history = recordRepositoryVisit(history, python);
   assert.deepEqual(
     history.map((visit) => visit.repo),
-    ['cpython', 'linux', 'cpython']
+    ['cpython', 'linux']
   );
-  assert.equal(new Set(history.map((visit) => visit.id)).size, 3);
+  assert.equal(new Set(history.map((visit) => visit.id)).size, 2);
   assert.deepEqual(readRepositoryHistory(JSON.stringify(history)), history);
 });
 
@@ -64,4 +64,17 @@ test('invalid storage and unsafe navigation targets do not enter history', () =>
     ),
     []
   );
+});
+
+test('legacy chronological history collapses repeated repositories to their latest workspace', () => {
+  const first = createRepositoryVisit('python', 'cpython', 'first.c', 'v3.14.0', '');
+  const linux = createRepositoryVisit('torvalds', 'linux', 'kernel/fork.c', 'v6.1', '');
+  const last = createRepositoryVisit('python', 'cpython', 'last.c', 'v3.14.0', '');
+  const migrated = readRepositoryHistory(
+    JSON.stringify([first, linux, last].map((entry, index) => ({ ...entry, id: String(index) })))
+  );
+  assert.equal(migrated.length, 2);
+  assert.equal(migrated[0].file, 'last.c');
+  assert.equal(migrated[0].id, 'python/cpython');
+  assert.deepEqual(readRepositoryHistory(JSON.stringify(migrated)), migrated);
 });

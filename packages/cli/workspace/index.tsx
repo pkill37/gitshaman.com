@@ -40,8 +40,8 @@ function LocalWorkspace() {
       {error && <div role="alert">{error}</div>}
       {status?.stale && (
         <div role="status">
-          Source changed since analysis ({status.changed.length} files). Run gitshaman analyze, then
-          restart gitshaman viz.
+          Source changed since analysis ({status.changed.length} files). Run gitshaman analyze or
+          use analyze --watch.
         </div>
       )}
       {status ? (
@@ -49,7 +49,7 @@ function LocalWorkspace() {
           className="cli-repository"
           style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}
         >
-          <RepositoryApp owner={source.owner} repo={source.repo} />
+          <RepositoryApp key={status.snapshot.generation} owner={source.owner} repo={source.repo} />
         </div>
       ) : (
         !error && <p role="status">Loading local repository…</p>

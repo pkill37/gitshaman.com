@@ -1,4 +1,5 @@
 'use client';
+import type { StructuralSearch } from '@/lib/structural-search';
 import type { AndroidWorkspaceSource } from '@/lib/android/source';
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -31,6 +32,7 @@ interface CodeEditorContainerProps {
   workspaceFilePaths?: string[];
   workspaceId?: string;
   codeIndex?: LoadedCodeIndex | null;
+  structuralSearch?: StructuralSearch | null;
   androidSource?: AndroidWorkspaceSource | null;
   editorTheme?: 'vs-dark' | 'vs';
   onReferenceSearch?: (state: ReferenceSearchState) => void;
@@ -52,6 +54,7 @@ const CodeEditorContainer: React.FC<CodeEditorContainerProps> = ({
   workspaceFilePaths,
   workspaceId,
   codeIndex,
+  structuralSearch,
   androidSource,
   editorTheme = 'vs-dark',
   onReferenceSearch,
@@ -243,6 +246,7 @@ const CodeEditorContainer: React.FC<CodeEditorContainerProps> = ({
       workspaceFilePaths={workspaceFilePaths}
       workspaceId={workspaceId}
       codeIndex={codeIndex}
+      structuralSearch={structuralSearch}
       androidSource={androidSource}
       editorTheme={editorTheme}
       onReferenceSearch={onReferenceSearch}

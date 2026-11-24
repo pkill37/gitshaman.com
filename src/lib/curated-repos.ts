@@ -42,6 +42,72 @@ export function getCuratedRepoAvatarUrl(
 
 export const BUILTIN_CURATED_REPOS: CuratedRepoConfig[] = [
   {
+    id: 'trusted-firmware-a',
+    owner: 'ARM-software',
+    repo: 'arm-trusted-firmware',
+    slug: 'trusted-firmware-a',
+    ref: 'v2.12.0',
+    revision: '4ec2948fe3f65dba2f19e691e702f7de2949179c',
+    guideId: 'trusted-firmware-a-guide',
+    displayName: 'TrustedFirmware-A',
+    avatarFile: 'trusted-firmware.webp',
+    buildAvatarUrl:
+      'https://www.trustedfirmware.org/_astro/TrustedFirmware-Logo_icon.23d65367_Z1CGhFD.webp',
+    icon: '🛡️',
+    gradient: 'from-cyan-500/10 to-blue-500/10',
+    category: 'Firmware',
+    description:
+      'Arm application-processor firmware, from trusted boot and image authentication to EL3 runtime services and PSCI power management.',
+    seoDescription:
+      'Explore Trusted Firmware-A v2.12.0 with a guided source walkthrough of BL1, BL2, BL31, trusted boot, runtime services, PSCI, and platform configuration.',
+    seoKeywords: ['Trusted Firmware-A', 'TF-A', 'Arm', 'secure boot', 'EL3', 'PSCI'],
+    sitemapPriority: 0.8,
+  },
+  {
+    id: 'trusted-firmware-m',
+    owner: 'TrustedFirmware-M',
+    repo: 'trusted-firmware-m',
+    slug: 'trusted-firmware-m',
+    ref: 'TF-Mv2.1.0',
+    revision: '0c4c99ba33b3e66deea070e149279278dc7647f4',
+    guideId: 'trusted-firmware-m-guide',
+    displayName: 'TrustedFirmware-M',
+    avatarFile: 'trusted-firmware.webp',
+    buildAvatarUrl:
+      'https://www.trustedfirmware.org/_astro/TrustedFirmware-Logo_icon.23d65367_Z1CGhFD.webp',
+    icon: '🔐',
+    gradient: 'from-emerald-500/10 to-teal-500/10',
+    category: 'Firmware',
+    description:
+      'Secure firmware for microcontrollers, with authenticated boot, partition isolation, PSA service calls, protected storage, and attestation.',
+    seoDescription:
+      'Explore Trusted Firmware-M TF-Mv2.1.0 through secure boot, the Secure Partition Manager, PSA calls, crypto, storage, attestation, and platform isolation.',
+    seoKeywords: ['Trusted Firmware-M', 'TF-M', 'Cortex-M', 'PSA', 'TrustZone', 'secure firmware'],
+    sitemapPriority: 0.8,
+  },
+  {
+    id: 'soc-bootroms',
+    owner: 'Zenofex',
+    repo: 'SoC-BootROMs',
+    slug: 'soc-bootroms',
+    ref: '9037397409e91bb9ec560bcc108695d066ce5681',
+    revision: '9037397409e91bb9ec560bcc108695d066ce5681',
+    guideId: 'soc-bootroms-guide',
+    displayName: 'General Boot ROMs',
+    avatarFile: 'boot-rom.png',
+    // Public-domain OpenClipart illustration: https://freesvg.org/chip-vector-graphics
+    buildAvatarUrl: 'https://freesvg.org/img/Machovka_chip.png',
+    icon: '💾',
+    gradient: 'from-amber-500/10 to-orange-500/10',
+    category: 'Firmware',
+    description:
+      'SoC boot-ROM dumps and supporting artifacts, with a guide to provenance, memory mapping, symbols, boot decisions, and revision comparison.',
+    seoDescription:
+      'Explore the SoC-BootROMs collection with a guide to binary artifact identity, memory maps, companion symbols, boot handoffs, and reproducible ROM analysis.',
+    seoKeywords: ['Boot ROM', 'BootROM', 'SoC', 'firmware', 'boot process', 'ROM analysis'],
+    sitemapPriority: 0.75,
+  },
+  {
     id: 'freertos-kernel-v11.1.0',
     owner: 'FreeRTOS',
     repo: 'FreeRTOS-Kernel',
@@ -263,7 +329,7 @@ export const BUILTIN_CURATED_REPOS: CuratedRepoConfig[] = [
     displayName: 'LK',
     icon: '🧩',
     gradient: 'from-emerald-500/10 to-cyan-500/10',
-    category: 'Operating Systems',
+    category: 'Firmware',
     description:
       'LK, a small SMP-aware embedded kernel used in bootloaders and bring-up environments across many architectures.',
     seoDescription:
@@ -397,36 +463,6 @@ export const BUILTIN_CURATED_REPOS: CuratedRepoConfig[] = [
       'hardened Android',
     ],
     sitemapPriority: 0.75,
-  },
-  {
-    id: 'miniageos',
-    owner: 'ofdryads',
-    repo: 'miniageos',
-    slug: 'miniageos',
-    ref: 'main',
-    revision: 'b64d081c60bc6ea28447efdeed6cfcce5aabf1f0',
-    guideId: 'miniageos-guide',
-    displayName: 'miniageOS',
-    icon: '📱',
-    avatarFile: 'miniageos.svg',
-    buildAvatarUrl: 'local:miniageos.svg',
-    gradient: 'from-lime-500/10 to-teal-500/10',
-    category: 'AOSP',
-    description:
-      'miniageOS, a small LineageOS-based toolkit for building a stripped-down Google Pixel dumbphone experience.',
-    seoDescription:
-      'Explore miniageOS source code. Study its LineageOS-based scripts, Android customization workflow, Pixel-focused setup, and minimalist mobile operating system approach.',
-    seoKeywords: [
-      'miniageOS',
-      'LineageOS',
-      'AOSP',
-      'Android dumbphone',
-      'Google Pixel',
-      'Android customization',
-      'minimalist phone',
-      'mobile operating system',
-    ],
-    sitemapPriority: 0.65,
   },
   {
     id: 'python-cpython-3.14.0',
@@ -709,7 +745,6 @@ const CURATED_REPO_ACCENTS: Record<string, string> = {
   'reactos/reactos': '#06b6d4',
   'LineageOS/android': '#00a86b',
   'GrapheneOS/platform_manifest': '#10b981',
-  'ofdryads/miniageos': '#84cc16',
   'python/cpython': '#f59e0b',
   'golang/go': '#00add8',
   'microsoft/typescript-go': '#3178c6',

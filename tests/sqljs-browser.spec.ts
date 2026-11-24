@@ -183,6 +183,10 @@ test.describe('SQL.js browser runtime', () => {
     const corpusServer = await startCorpusServer();
 
     try {
+      // Exercise the SQLite fallback even when the corpus also has a structural index.
+      await page.route('**/engine/manifest.json', (route) =>
+        route.fulfill({ status: 404, body: 'not found' })
+      );
       page.on('pageerror', (error) => {
         pageErrors.push(error.message);
       });

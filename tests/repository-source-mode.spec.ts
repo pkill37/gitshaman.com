@@ -1,3 +1,4 @@
+import { entityIndex, routeEntityIndex } from './helpers/entity-index';
 import { expect, test, type Page } from '@playwright/test';
 import {
   expectBothCorpusSourcesWereHit,
@@ -175,34 +176,37 @@ test.describe('repository source mode browser behavior', () => {
     expectBothCorpusSourcesWereHit(requests);
   });
 
-  test('extracts entities from the active source mode without reusing another source cache', async ({
+  test('loads indexed entities from the active source mode without reusing another source cache', async ({
     page,
   }) => {
     await setupRepositoryRoutes(page);
+    const local = await entityIndex({ [TEST_FILE_PATH]: LOCAL_FILE_CONTENT });
+    const remote = await entityIndex({ [TEST_FILE_PATH]: R2_FILE_CONTENT });
+    try {
+      await routeEntityIndex(page, local, remote);
 
-    const response = await page.goto('/littlekernel/lk', { waitUntil: 'domcontentloaded' });
-    expect(response?.status()).toBe(200);
+      const response = await page.goto('/littlekernel/lk', { waitUntil: 'domcontentloaded' });
+      expect(response?.status()).toBe(200);
 
-    await expect(storageSourceSelector(page)).toHaveValue('local-filesystem');
+      await expect(storageSourceSelector(page)).toHaveValue('local-filesystem');
 
-    await page.getByRole('button', { name: 'Entities', exact: true }).click();
-    await page
-      .getByRole('button', { name: /^Expand .* entities$/ })
-      .first()
-      .click();
-    await expect(page.getByText('local_entity_marker')).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText('r2_entity_marker')).not.toBeVisible();
+      await page.getByRole('button', { name: 'Entities', exact: true }).click();
+      await expect(page.getByText('local_entity_marker')).toBeVisible({ timeout: 30000 });
+      await expect(page.getByText('r2_entity_marker')).not.toBeVisible();
+      await page.locator('.entity-graph-node').first().click();
+      await page.getByRole('button', { name: 'Explore connections', exact: true }).click();
+      await expect(page.locator('.entity-graph-node')).toHaveCount(1);
 
-    await page.getByRole('button', { name: 'File editor' }).click();
-    await storageSourceSelector(page).selectOption('r2-bucket');
-    await expect(storageSourceStatus(page, 'Storage source: R2')).toBeVisible();
-    await page.getByRole('button', { name: 'Entities', exact: true }).click();
+      await page.getByRole('button', { name: 'File editor' }).click();
+      await storageSourceSelector(page).selectOption('r2-bucket');
+      await expect(storageSourceStatus(page, 'Storage source: R2')).toBeVisible();
+      await page.getByRole('button', { name: 'Entities', exact: true }).click();
 
-    await page
-      .getByRole('button', { name: /^Expand .* entities$/ })
-      .first()
-      .click();
-    await expect(page.getByText('r2_entity_marker')).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText('local_entity_marker')).not.toBeVisible();
+      await expect(page.getByText('r2_entity_marker')).toBeVisible({ timeout: 30000 });
+      await expect(page.getByText('local_entity_marker')).not.toBeVisible();
+    } finally {
+      local.close();
+      remote.close();
+    }
   });
 });

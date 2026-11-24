@@ -1,0 +1,147 @@
+.entity-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--vscode-text-primary);
+  background: var(--vscode-bg-secondary);
+}
+.entity-graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px;
+  border-bottom: 1px solid var(--vscode-border);
+}
+.entity-view button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.entity-graph-toolbar button,
+.entity-graph-inspector button {
+  background: var(--vscode-bg-primary);
+  border: 1px solid var(--vscode-border);
+  border-radius: 4px;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+.entity-view button:focus-visible {
+  outline: 2px solid var(--vscode-text-accent);
+  outline-offset: 2px;
+}
+.entity-graph-summary {
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--vscode-text-secondary);
+}
+.entity-graph-notice {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--vscode-text-secondary);
+  border-top: 1px solid var(--vscode-border);
+}
+.entity-graph-viewport {
+  flex: 1;
+  min-height: 140px;
+  overflow: auto;
+  background: var(--vscode-bg-primary);
+}
+.entity-graph-canvas {
+  position: relative;
+  transform-origin: 0 0;
+}
+.entity-graph-canvas svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.entity-graph-edge {
+  fill: none;
+  stroke: var(--vscode-text-secondary);
+  stroke-width: 1.5;
+}
+.entity-graph-canvas marker path {
+  fill: var(--vscode-text-secondary);
+}
+.entity-graph-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid var(--vscode-border);
+  border-left: 3px solid #a78bfa;
+  border-radius: 6px;
+  background: var(--vscode-bg-secondary);
+  font-family: monospace !important;
+}
+.entity-graph-node[data-kind='function'] {
+  border-left-color: #60a5fa;
+}
+.entity-graph-node[data-kind='struct'],
+.entity-graph-node[data-kind='class'],
+.entity-graph-node[data-kind='interface'] {
+  border-left-color: #34d399;
+}
+.entity-graph-node[aria-pressed='true'] {
+  outline: 2px solid var(--vscode-text-accent);
+  outline-offset: 2px;
+}
+.entity-graph-node strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.entity-graph-node-kind,
+.entity-graph-node small {
+  font-size: 10px;
+  color: var(--vscode-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.entity-graph-empty {
+  padding: 24px 12px;
+  font-size: 12px;
+  color: var(--vscode-text-secondary);
+  line-height: 1.6;
+}
+.entity-graph-inspector {
+  max-height: 40%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-top: 1px solid var(--vscode-border);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.entity-graph-inspector code {
+  white-space: pre-wrap;
+  font-size: 11px;
+  color: var(--vscode-text-secondary);
+}
+.entity-graph-inspector div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.entity-graph-inspector ul {
+  margin: 0;
+  padding: 0 0 0 14px;
+}
+.entity-graph-inspector li {
+  margin-top: 6px;
+}
+.entity-graph-inspector li button {
+  display: block;
+  margin-top: 3px;
+}

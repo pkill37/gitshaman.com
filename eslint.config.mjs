@@ -28,6 +28,9 @@ const eslintConfig = defineConfig([
     'out/**',
     'build/**',
     'packages/cli/dist/**',
+    'packages/engine/dist/**',
+    'target/**',
+    'public/engine/**',
     'next-env.d.ts',
     // Ignore downloaded curated corpus and other generated static payloads
     'repos/**',

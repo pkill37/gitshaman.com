@@ -48,7 +48,7 @@ test('deployment uploads only the diff and repairs deletions on an unchanged dep
         {
           cwd: root,
           encoding: 'utf8',
-          timeout: 30_000,
+          timeout: 90_000,
           env: {
             ...process.env,
             PATH: `${bin}${path.delimiter}${process.env.PATH}`,
@@ -80,6 +80,28 @@ test('deployment uploads only the diff and repairs deletions on an unchanged dep
     assert.deepEqual(await deploy(), ['source.c']);
     await fs.writeFile(path.join(local, 'new.c'), 'new');
     assert.deepEqual(await deploy(), [inventoryKey, manifestKey, 'new.c'].sort());
+    assert.deepEqual(await deploy(), []);
+    // Native manifests publish after blocks; Android's workspace publishes after project manifests.
+    const block = 'engine/blocks/fixture';
+    const engine = 'engine/manifest.json';
+    const project = 'android/snapshots/s/projects/p/engine/manifest.json';
+    const workspace = 'android/workspace.json';
+    for (const [key, value] of [
+      [block, 'immutable'],
+      [engine, '{"version":2}'],
+      [project, '{"version":2}'],
+      [workspace, '{"snapshot":"s"}'],
+    ]) {
+      await fs.mkdir(path.dirname(path.join(local, key)), { recursive: true });
+      await fs.writeFile(path.join(local, key), value);
+    }
+    await deploy();
+    const sequence = (await fs.readFile(audit, 'utf8')).trim().split('\n');
+    assert.ok(sequence.indexOf(block) < sequence.indexOf(`${prefix}/${engine}`));
+    assert.ok(sequence.indexOf(`${prefix}/${engine}`) < sequence.indexOf(`${prefix}/${workspace}`));
+    assert.ok(
+      sequence.indexOf(`${prefix}/${project}`) < sequence.indexOf(`${prefix}/${workspace}`)
+    );
     assert.deepEqual(await deploy(), []);
   } finally {
     await fs.rm(root, { recursive: true, force: true });

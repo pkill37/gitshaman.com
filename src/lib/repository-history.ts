@@ -1,6 +1,11 @@
 import { getCuratedRepoPath } from './curated-repos';
 
-export const REPOSITORY_HISTORY_KEY = 'gitshaman:repository-history:v1';
+export const LEGACY_REPOSITORY_HISTORY_KEY = 'gitshaman:repository-history:v1';
+export const REPOSITORY_HISTORY_KEY = 'gitshaman:repository-history:v2';
+
+export function repositoryIdentity(owner: string, repo: string): string {
+  return `${owner}/${repo}`.toLowerCase();
+}
 
 export interface RepositoryVisit {
   id: string;
@@ -45,36 +50,49 @@ export function readRepositoryHistory(raw: string | null): RepositoryVisit[] {
   try {
     const visits: unknown = JSON.parse(raw ?? '[]');
     if (!Array.isArray(visits)) return [];
-    return visits.filter((visit): visit is RepositoryVisit => {
+    const valid = visits.filter((visit): visit is RepositoryVisit => {
       if (!visit || typeof visit !== 'object') return false;
       const entry = visit as RepositoryVisit;
       return (
         typeof entry.id === 'string' &&
         typeof entry.owner === 'string' &&
         /^[\w.-]+$/.test(entry.owner) &&
+        !['.', '..'].includes(entry.owner) &&
         typeof entry.repo === 'string' &&
         /^[\w.-]+$/.test(entry.repo) &&
+        !['.', '..'].includes(entry.repo) &&
         typeof entry.file === 'string' &&
         typeof entry.branch === 'string' &&
         typeof entry.href === 'string' &&
         entry.href.split('?')[0] === getCuratedRepoPath(entry.owner, entry.repo)
       );
     });
+    return valid.reduce<RepositoryVisit[]>((history, entry) => {
+      const visit = createRepositoryVisit(
+        entry.owner,
+        entry.repo,
+        entry.file,
+        entry.branch,
+        entry.href.split('?')[1] ?? ''
+      );
+      return recordRepositoryVisit(history, visit);
+    }, []);
   } catch {
     return [];
   }
 }
 
-/** Updating a workspace keeps its position; switching repos appends without dropping later visits. */
+/** A repository has one node; returning updates its saved workspace in place. */
 export function recordRepositoryVisit(
   visits: RepositoryVisit[],
   visit: RepositoryVisit
 ): RepositoryVisit[] {
-  const last = visits.at(-1);
-  if (last?.owner === visit.owner && last.repo === visit.repo) {
-    if (last.href === visit.href && last.file === visit.file && last.branch === visit.branch)
-      return visits;
-    return [...visits.slice(0, -1), { ...visit, id: last.id }];
-  }
-  return [...visits, { ...visit, id: globalThis.crypto.randomUUID() }];
+  const id = repositoryIdentity(visit.owner, visit.repo);
+  const index = visits.findIndex((entry) => repositoryIdentity(entry.owner, entry.repo) === id);
+  const next = { ...visit, id };
+  if (index < 0) return [...visits, next];
+  const existing = visits[index];
+  if (existing.href === next.href && existing.file === next.file && existing.branch === next.branch)
+    return visits;
+  return visits.map((entry, position) => (position === index ? next : entry));
 }

@@ -1,3 +1,4 @@
+import type { EngineQuery, EngineResponse } from '../../engine/src/types';
 import initSqlJs from 'sql.js';
 import {
   CODE_INDEX_VERSION,
@@ -49,6 +50,10 @@ export class LocalRepositorySource implements RepositoryDataSource {
     return response;
   }
   configure(status: LocalStatus): void {
+    if (this.snapshot?.generation !== status.snapshot.generation) {
+      this.treePromise = undefined;
+      this.indexPromise = undefined;
+    }
     this.snapshot = status.snapshot;
     this.repo = `${status.name}-${status.snapshot.rootIdentity.slice(0, 8)}`;
     this.revision = status.snapshot.generation;
@@ -84,6 +89,14 @@ export class LocalRepositorySource implements RepositoryDataSource {
       fileCount: this.snapshot?.stats.fileCount ?? 0,
       buildSignature: this.snapshot?.signature ?? '',
     })));
+  }
+  async query(request: EngineQuery, signal?: AbortSignal): Promise<EngineResponse> {
+    return (
+      await this.request(
+        `/api/query?request=${encodeURIComponent(JSON.stringify(request))}`,
+        signal
+      )
+    ).json();
   }
   async search(text: string, semantic: boolean, signal: AbortSignal): Promise<SearchResult[]> {
     return (

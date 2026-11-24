@@ -21,9 +21,6 @@ interface StatusBarProps {
   onSourceModeChange?: (sourceMode: CuratedRepoSourceMode) => void;
   workspaceTheme?: WorkspaceTheme;
   onWorkspaceThemeChange?: (theme: WorkspaceTheme) => void;
-  historyCount?: number;
-  historyExpanded?: boolean;
-  onHistoryToggle?: () => void;
 }
 
 function formatDisplayBranch(branch: string): string {
@@ -49,9 +46,6 @@ const StatusBar: React.FC<StatusBarProps> = ({
   onSourceModeChange,
   workspaceTheme,
   onWorkspaceThemeChange,
-  historyCount = 0,
-  historyExpanded = true,
-  onHistoryToggle,
 }) => {
   const isHydrated = useSyncExternalStore(
     subscribeToHydration,
@@ -201,19 +195,6 @@ const StatusBar: React.FC<StatusBarProps> = ({
         )}
       </div>
       <div className="cursor-statusbar-right">
-        {onHistoryToggle && (
-          <button
-            type="button"
-            className="cursor-statusbar-item cursor-statusbar-button cursor-statusbar-history"
-            aria-expanded={historyExpanded}
-            aria-controls="repository-history-panel"
-            title={historyExpanded ? 'Collapse Navigation History' : 'Show Navigation History'}
-            onClick={onHistoryToggle}
-          >
-            <span aria-hidden="true">↶</span>
-            <span>Navigation History {historyCount}</span>
-          </button>
-        )}
         {!localSource && (
           <div className="shaman-share-menu-wrap shaman-share-menu-wrap--statusbar">
             <button

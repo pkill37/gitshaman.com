@@ -3,12 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { parseCommandLine } from './arguments';
 import { verify } from './verify';
-import { findSymbolsInFile } from '../../../src/lib/cross-reference';
-import { parseSymbols } from '../../../src/lib/code-analysis';
 import {
   CLI_VERSION,
   initialize,
-  language,
   readConfig,
   readEligibleFile,
   repositoryRoot,
@@ -19,6 +16,10 @@ import {
 import { analyze, checksums, componentVersions, currentGeneration } from './analysis';
 import { embedGeneration } from './embeddings';
 import { serveWorkspace } from './server';
+import { queryRepository } from './query';
+import { serveMcp } from './mcp';
+import { watchAnalysis } from './watch';
+import { NativeEngine } from '../../engine/src/native';
 import { share } from './share';
 
 const HELP = `GitShaman ${CLI_VERSION} — local repository analysis
@@ -26,22 +27,26 @@ const HELP = `GitShaman ${CLI_VERSION} — local repository analysis
 Usage: gitshaman <command> [options]
 
   init          Initialize this Git worktree
-  analyze       Build source indexes and available embeddings
+  analyze       Build source-only native indexes
   viz           Open the local source workspace and graph
   parser [path] Inspect extracted symbols and dependencies
-  embed         Refresh embeddings independently
+  query <text>  Retrieve cited, token-budgeted source context
+  mcp           Serve read-only agent tools over stdio
+  embed         Refresh optional embeddings independently
   version       Show component versions
   verify        Verify packaged assets, indexes, and embeddings
   checksum      Refresh observed source checksums
   share         Contribute a public commit through a GitHub PR
 
 Global: --repo <directory> --json --help
-Analyze: --committed --no-embed --force
+Analyze: --committed --with-embeddings --no-embed --force --watch
+Query: --mode structural|hybrid|entities|definition|references|callers|callees
+       --anchors <comma-separated-symbols> --max-tokens <number> --scope <path>
 Viz: --port <number> --no-open
 Share: --dry-run --source owner/repo --name <name> --description <text>
        --slug <slug> --guide <markdown-file> --no-open
 
-MCP is deferred. Run analyze again to refresh source changes.
+Embeddings are opt-in. Use analyze --watch to refresh source changes.
 `;
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 export function openBrowser(url: string): void {
@@ -92,15 +97,39 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   process.once('SIGINT', cancel);
   process.once('SIGTERM', cancel);
   try {
-    if (command === 'analyze')
+    if (command === 'analyze') {
+      const options = {
+        committed: values.committed,
+        noEmbed: values['no-embed'],
+        withEmbeddings: values['with-embeddings'],
+        force: values.force,
+        signal: controller.signal,
+      };
+      if (values.watch) await watchAnalysis(root, options, print, controller.signal);
+      else print(await analyze(root, options));
+    } else if (command === 'query')
       print(
-        await analyze(root, {
-          committed: values.committed,
-          noEmbed: values['no-embed'],
-          force: values.force,
-          signal: controller.signal,
-        })
+        await queryRepository(
+          root,
+          {
+            query: target!,
+            mode: values.mode as
+              | 'structural'
+              | 'hybrid'
+              | 'definition'
+              | 'references'
+              | 'callers'
+              | 'callees'
+              | undefined,
+            anchors: values.anchors?.split(',').filter(Boolean),
+            maxTokens: values['max-tokens'] ? Number(values['max-tokens']) : undefined,
+            scope: values.scope,
+          },
+          controller.signal
+        )
       );
+    else if (command === 'mcp')
+      await serveMcp(root, process.stdin, process.stdout, controller.signal);
     else if (command === 'checksum') print(await withWriter(root, async () => checksums(root)));
     else if (command === 'verify') print(verify(root, dist));
     else if (command === 'embed')
@@ -124,21 +153,23 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
         throw new Error(
           'Parser path is excluded or does not exist; use a repository-relative path.'
         );
-      print(
-        selected.map((file) => {
-          const content = readEligibleFile(root, file)
-            .subarray(0, 64 * 1024)
-            .toString('utf8');
-          return {
-            path: file,
-            language: language(file),
-            symbols: findSymbolsInFile(content, file),
-            structure: parseSymbols(file, content),
-            provider: 'heuristic',
-            confidence: 'low',
-          };
-        })
-      );
+      const parser = new NativeEngine();
+      try {
+        const result = [];
+        for (const file of selected) {
+          const record = await parser.request<Record<string, unknown>>(
+            {
+              op: 'parse',
+              request: { path: file, content: readEligibleFile(root, file).toString('utf8') },
+            },
+            controller.signal
+          );
+          result.push({ ...record, provider: record.language === 'text' ? 'text' : 'tree-sitter' });
+        }
+        print(result);
+      } finally {
+        parser.close();
+      }
     } else if (command === 'share') {
       const result = await withWriter(root, () =>
         share(root, {

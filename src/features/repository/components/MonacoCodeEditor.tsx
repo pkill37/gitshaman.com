@@ -1,4 +1,6 @@
 'use client';
+import { StructuralLanguageBackend } from '@/lib/structural-language-backend';
+import type { StructuralSearch } from '@/lib/structural-search';
 import type { AndroidWorkspaceSource } from '@/lib/android/source';
 
 import React, { useEffect, useRef, useCallback, useMemo, useState } from 'react';
@@ -525,6 +527,7 @@ interface MonacoCodeEditorProps {
   workspaceFilePaths?: string[];
   workspaceId?: string;
   codeIndex?: LoadedCodeIndex | null;
+  structuralSearch?: StructuralSearch | null;
   androidSource?: AndroidWorkspaceSource | null;
   editorTheme?: 'vs-dark' | 'vs';
   onReferenceSearch?: (state: ReferenceSearchState) => void;
@@ -679,6 +682,7 @@ const MonacoCodeEditor: React.FC<MonacoCodeEditorProps> = ({
   workspaceFilePaths = [],
   workspaceId = 'default',
   codeIndex = null,
+  structuralSearch = null,
   androidSource = null,
   editorTheme = 'vs-dark',
   onReferenceSearch,
@@ -1231,12 +1235,18 @@ const MonacoCodeEditor: React.FC<MonacoCodeEditorProps> = ({
   );
 
   const semanticQueryService = useMemo(() => {
-    return new SemanticQueryService([new IndexedLanguageBackend(codeIndex)], {
-      debugLog,
-    });
-  }, [codeIndex]);
+    return new SemanticQueryService(
+      structuralSearch
+        ? [new StructuralLanguageBackend(structuralSearch)]
+        : [new IndexedLanguageBackend(codeIndex)],
+      {
+        debugLog,
+      }
+    );
+  }, [codeIndex, structuralSearch]);
 
   useEffect(() => {
+    if (structuralSearch) return;
     semanticQueryService.register(
       new HeuristicLanguageBackend({
         getDefinition: async (symbolName: string) => {
@@ -1255,6 +1265,7 @@ const MonacoCodeEditor: React.FC<MonacoCodeEditorProps> = ({
     getHeuristicHover,
     resolveDefinitionHeuristically,
     semanticQueryService,
+    structuralSearch,
   ]);
 
   const resolveDefinitionCandidatesAcrossWorkspace = useCallback(

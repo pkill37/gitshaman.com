@@ -2,7 +2,22 @@ name: Community repositories
 
 on:
   pull_request:
-    paths: ['src/curated/**', 'src/lib/curated-contribution.ts', 'docs/**']
+    paths:
+      [
+        'src/curated/**',
+        'src/lib/curated-contribution.ts',
+        'src/lib/curated-repos.ts',
+        'docs/**',
+        'scripts/curated-contributions.ts',
+        'scripts/lint-guide-prose.ts',
+        'scripts/validate-guides.ts',
+        'scripts/guide-docs.ts',
+        'scripts/guide-validation.ts',
+        'scripts/guide-markdown-utils.ts',
+        'package.json',
+        'package-lock.json',
+        '.github/workflows/community.yml',
+      ]
   push:
     branches: [main]
     paths:
@@ -51,6 +66,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Build the pinned native indexer
+        run: node scripts/build-engine.mjs
       - name: Install optional compiler analysis
         run: sudo apt-get update && sudo apt-get install --yes clangd
       - name: Rebuild pinned public sources without deployment credentials

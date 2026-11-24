@@ -30,7 +30,19 @@
     "**/*.tsx",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
-    "**/*.mts"
+    "**/*.mts",
+    ".cache/next-playwright/types/**/*.ts",
+    ".cache/next-playwright/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "repos", "public/repos", "out/repos"]
+  "exclude": [
+    "node_modules",
+    "repos",
+    "public/repos",
+    "out",
+    ".cache",
+    "target",
+    "packages/cli/dist",
+    "packages/engine/dist",
+    "public/engine"
+  ]
 }

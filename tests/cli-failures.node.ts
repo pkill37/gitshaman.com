@@ -120,15 +120,15 @@ test('unchanged analysis retries skipped embeddings and refreshes a changed mode
   const initial = await analyze(root, { noEmbed: true });
   const { directory } = currentGeneration(root);
   const before = fs.readFileSync(path.join(directory, 'code-index.sqlite'));
-  const ready = await analyze(root);
+  const ready = await analyze(root, { withEmbeddings: true });
   assert.equal(ready.generation, initial.generation);
   assert.equal(ready.embeddings, 'ready');
   const count = requests;
-  await analyze(root);
+  await analyze(root, { withEmbeddings: true });
   assert.equal(requests, count, 'compatible embeddings should be reused');
   config.embeddings.model = 'new-model';
   writeJson(path.join(root, 'gitshaman.json'), config);
-  const refreshed = await analyze(root);
+  const refreshed = await analyze(root, { withEmbeddings: true });
   assert.equal(refreshed.embeddings, 'ready');
   assert.equal(refreshed.generation, initial.generation);
   assert(requests > count);
@@ -136,9 +136,9 @@ test('unchanged analysis retries skipped embeddings and refreshes a changed mode
   config.embeddings.model = 'temporarily-missing';
   writeJson(path.join(root, 'gitshaman.json'), config);
   unavailable = true;
-  assert.equal((await analyze(root)).embeddings, 'skipped');
+  assert.equal((await analyze(root, { withEmbeddings: true })).embeddings, 'skipped');
   unavailable = false;
-  assert.equal((await analyze(root)).embeddings, 'ready');
+  assert.equal((await analyze(root, { withEmbeddings: true })).embeddings, 'ready');
   fs.rmSync(path.join(root, '.gitshaman/embedding-cache.sqlite'));
   fs.mkdirSync(path.join(root, '.gitshaman/embedding-cache.sqlite'));
   const retrieval = fs.readFileSync(path.join(directory, 'retrieval.sqlite'));
@@ -258,6 +258,11 @@ test('verify detects asset escapes, incompatible indexes, incomplete vectors, an
   const db = new Database(path.join(directory, 'retrieval.sqlite'));
   t.after(() => db.close());
   db.prepare('INSERT INTO Vectors VALUES (?, ?)').run(1, '[1,0]');
+  assert.throws(() => verify(root, assets), /Unexpected legacy vectors/);
+  // Legacy snapshots retain their existing verification and vector format.
+  const legacy = currentGeneration(root).snapshot;
+  legacy.version = 1;
+  writeJson(path.join(directory, 'snapshot.json'), legacy);
   assert.throws(() => verify(root, assets), /metadata is missing/);
   db.prepare('INSERT INTO EmbeddingMetadata VALUES (?, ?)').run(
     embeddingSignature(readConfig(root)),

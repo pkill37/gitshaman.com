@@ -56,7 +56,8 @@ if (args[0] === 's3api' && args[1] === 'head-bucket') {
       fs.appendFileSync(audit, `${key}\n`);
     }
   } else {
-    throw new Error(`Unexpected cp: ${args.join(' ')}`);
+    write(keyPath(target), fs.readFileSync(source));
+    fs.appendFileSync(audit, `${target.replace(/^s3:\/\/[^/]+\//, '')}\n`);
   }
 } else {
   throw new Error(`Unexpected AWS command: ${args.join(' ')}`);

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolveAndroidManifest } from './android-manifest';
-import { buildCodeIndex } from './code-index-builder';
+import { buildNativeCodeIndex } from './native-code-index';
 import { CURATED_REPOS, type CuratedRepoConfig } from '../src/lib/curated-repos';
 import {
   androidSourceTree,
@@ -152,7 +152,7 @@ export async function buildAndroidWorkspace(
               snapshot,
               'projects',
               project.id,
-              'code-index.sqlite'
+              'engine/manifest.json'
             )
           )
         )
@@ -199,7 +199,7 @@ export async function buildAndroidWorkspace(
       const signature = createHash('sha256')
         .update(JSON.stringify({ project, commit, index: 1 }))
         .digest('hex');
-      const stats = buildCodeIndex(treeRoot, tree, signature, console, {
+      const stats = await buildNativeCodeIndex(treeRoot, tree, signature, {
         outputPath: path.join(stage, 'projects', id, 'code-index.sqlite'),
         identity: { owner: config.owner, repo: config.repo, revision: commit },
         includeGuides: false,

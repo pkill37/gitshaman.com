@@ -280,6 +280,10 @@ export default function RepositoryUrlForm({
             <span className="shaman-cli-prompt">$</span> cd foobar
             <br />
             <span className="shaman-cli-prompt">$</span> gitshaman init
+            <br />
+            <span className="shaman-cli-prompt">$</span> gitshaman analyze
+            <br />
+            <span className="shaman-cli-prompt">$</span> gitshaman viz
           </code>
         </div>
       </div>

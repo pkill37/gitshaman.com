@@ -58,3 +58,10 @@ next-env.d.ts
 # Cloudflare Workers / Wrangler
 api/.wrangler/
 api/.dev.vars
+
+# Native engine build products
+/target/
+/packages/engine/dist/
+
+/public/engine/
+.gitshaman/

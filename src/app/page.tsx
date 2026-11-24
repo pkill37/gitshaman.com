@@ -24,7 +24,6 @@ const CURATED_REPO_CATEGORIES = [
       'freebsd-kernel',
       'ghostbsd-kernel',
       'nextbsd-kernel',
-      'little-kernel',
       'sel4-microkernel',
       'reactos',
     ],
@@ -33,6 +32,11 @@ const CURATED_REPO_CATEGORIES = [
     id: 'aosp',
     title: 'AOSP',
     slugs: ['lineageos-android', 'grapheneos-platform-manifest'],
+  },
+  {
+    id: 'firmware',
+    title: 'Firmware',
+    slugs: ['little-kernel', 'trusted-firmware-a', 'trusted-firmware-m', 'soc-bootroms'],
   },
   {
     id: 'languages',

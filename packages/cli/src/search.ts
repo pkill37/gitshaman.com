@@ -10,7 +10,7 @@ export type SearchResult = {
   endLine: number;
   snippet: string;
   score: number;
-  provider: 'lexical' | 'semantic';
+  provider: 'lexical' | 'semantic' | 'structural';
   snapshot: string;
 };
 function chunkSearchResult(
@@ -39,6 +39,27 @@ export async function search(
   signal?: AbortSignal
 ): Promise<SearchResult[]> {
   if (!text.trim() || text.length > 2000) throw new Error('Search requires 1–2000 characters.');
+  if (snapshot.version === 2) {
+    const { queryGeneration } = await import('./query');
+    const response = await queryGeneration(
+      directory,
+      snapshot,
+      config,
+      { query: text, mode: semantic ? 'hybrid' : 'structural' },
+      signal
+    );
+    return response.results.map((hit) => ({
+      path: hit.path,
+      startLine: hit.startLine,
+      endLine: hit.endLine,
+      snippet: hit.snippet,
+      score: hit.score,
+      provider: hit.evidence.includes('embedding similarity')
+        ? ('semantic' as const)
+        : ('structural' as const),
+      snapshot: response.snapshot,
+    }));
+  }
   const db = new Database(path.join(directory, 'retrieval.sqlite'), { readonly: true });
   try {
     const terms = text.match(/[\p{L}\p{N}_]+/gu)?.slice(0, 20) ?? [];

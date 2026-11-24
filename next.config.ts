@@ -3,6 +3,8 @@ import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 import { withMonacoEditor } from './scripts/monaco-plugin';
 
 const nextConfig: NextConfig = {
+  // Keep browser tests independent of a developer's running Next.js server.
+  distDir: process.env.GITSHAMAN_TEST_SERVER === '1' ? '.cache/next-playwright' : '.next',
   // Playwright captures browser diagnostics directly, including intentional
   // failures in retry tests. Avoid duplicating them in the server output.
   logging: process.env.GITSHAMAN_TEST_SERVER === '1' ? { browserToTerminal: false } : undefined,

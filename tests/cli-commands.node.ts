@@ -69,7 +69,7 @@ test('CLI entry point supports help, version, init, parser, checksum, analyze, a
     const result = run(['parser', target, '--repo', root, '--json']);
     assert.equal(result.status, 0, result.stderr);
     const files = JSON.parse(result.stdout) as Array<{ path: string; provider: string }>;
-    assert(files.some((file) => file.path === 'src/auth.ts' && file.provider === 'heuristic'));
+    assert(files.some((file) => file.path === 'src/auth.ts' && file.provider === 'tree-sitter'));
   }
   const missing = run(['parser', 'missing', '--repo', root]);
   assert.equal(missing.status, 1);

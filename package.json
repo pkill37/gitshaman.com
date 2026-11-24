@@ -10,16 +10,16 @@
   },
   "scripts": {
     "cli": "tsx packages/cli/src/cli.ts",
-    "cli:build": "tsx scripts/curated-contributions.ts && tsx packages/cli/build.ts",
+    "cli:build": "npm run engine:build && tsx scripts/curated-contributions.ts && tsx packages/cli/build.ts",
     "test:cli": "npm run cli:build && node --import tsx --test tests/cli*.node.ts && playwright test --config packages/cli/playwright.config.ts",
     "test:pages-functions": "npx --yes wrangler@3.114.17 pages functions build functions --outfile .cache/pages-functions/worker.js",
     "pretest": "npm run cli:build",
     "curated:generate": "tsx scripts/curated-contributions.ts",
     "curated:check": "tsx scripts/curated-contributions.ts --online",
-    "prebuild": "npm run curated:generate",
+    "prebuild": "npm run engine:build && npm run curated:generate",
     "prelint": "npm run curated:generate",
-    "precorpus:sync": "npm run curated:generate",
-    "predev": "tsx scripts/curated-contributions.ts && tsx scripts/prepare-public-assets.ts --dev --sqljs",
+    "precorpus:sync": "npm run engine:build && npm run curated:generate",
+    "predev": "npm run engine:build && tsx scripts/curated-contributions.ts && tsx scripts/prepare-public-assets.ts --dev --sqljs",
     "dev": "next dev --turbopack",
     "build": "tsx scripts/build.ts",
     "start": "serve -l 3000 out",
@@ -41,7 +41,11 @@
     "test": "node --import tsx --test tests/*.test.mjs tests/*.node.ts && playwright test --project=chromium --project=firefox --project=mobile-chromium",
     "test:cli:coverage": "npm run cli:build && node --import tsx --test --experimental-test-coverage --test-coverage-include=\"packages/cli/src/**\" tests/cli*.node.ts",
     "corpus:android": "node --import tsx scripts/android-workspace.ts",
-    "knip": "knip"
+    "knip": "knip",
+    "relationships:generate": "tsx scripts/repository-relationships.ts",
+    "engine:build": "node scripts/build-engine.mjs && node scripts/build-engine.mjs --wasm",
+    "engine:test": "node scripts/test-engine.mjs",
+    "bench:engine": "tsx scripts/bench/run.ts"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.1",

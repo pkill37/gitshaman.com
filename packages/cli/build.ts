@@ -67,6 +67,20 @@ await build({
   target: 'es2022',
   minify: true,
 });
+const nativeDirectory = path.join(dist, 'native');
+fs.mkdirSync(nativeDirectory, { recursive: true });
+const nativeExecutable = process.platform === 'win32' ? 'gitshaman-engine.exe' : 'gitshaman-engine';
+fs.copyFileSync(
+  path.join(root, 'packages/engine/dist', nativeExecutable),
+  path.join(nativeDirectory, nativeExecutable)
+);
+fs.chmodSync(path.join(nativeDirectory, nativeExecutable), 0o755);
+fs.mkdirSync(path.join(assets, 'engine'), { recursive: true });
+fs.copyFileSync(
+  path.join(root, 'packages/engine/dist/engine.wasm'),
+  path.join(assets, 'engine/engine.wasm')
+);
+fs.copyFileSync(path.join(root, 'public/engine/worker.js'), path.join(assets, 'engine/worker.js'));
 const manifest: Record<string, string> = {};
 function hashDirectory(directory: string): void {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {

@@ -86,7 +86,7 @@ export type CodeIndexBuildLogger = {
   warn: (message: string) => void;
 };
 
-const SCHEMA_SQL = `
+export const SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS Metadata (
@@ -719,7 +719,7 @@ function collectGuidePaths(
   return output;
 }
 
-function extractGuideLinks(owner: string, repo: string): IndexedGuideLink[] {
+export function extractGuideLinks(owner: string, repo: string): IndexedGuideLink[] {
   const markdownPath = getGuideMarkdownPath(owner, repo);
   if (!markdownPath) {
     return [];

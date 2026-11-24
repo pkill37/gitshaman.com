@@ -3,11 +3,8 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import {
-  buildCodeIndex,
-  type CodeIndexBuildStats,
-  type CodeIndexBuildLogger,
-} from './code-index-builder';
+import { type CodeIndexBuildStats, type CodeIndexBuildLogger } from './code-index-builder';
+import { buildNativeCodeIndex } from './native-code-index';
 import { CODE_INDEX_FILE_NAME } from '../src/lib/code-index';
 import { enrichCodeIndexWithClangd } from './clangd-semantic-index';
 
@@ -63,11 +60,10 @@ async function main(): Promise<void> {
     log: (message) => console.log(message),
     warn: (message) => console.warn(message),
   };
-  const stats: CodeIndexBuildStats = buildCodeIndex(
+  const stats: CodeIndexBuildStats = await buildNativeCodeIndex(
     repoDir,
     manifest.tree.map((node) => toFileNode(node)),
-    manifest.buildSignature,
-    logger
+    manifest.buildSignature
   );
 
   if (

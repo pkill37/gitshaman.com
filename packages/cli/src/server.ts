@@ -5,6 +5,7 @@ import http from 'node:http';
 import { currentGeneration, freshness, fileTree } from './analysis';
 import { readConfig, readEligibleFile, workingFiles } from './repository';
 import { search } from './search';
+import { callTool } from './mcp';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -30,7 +31,7 @@ export async function serveWorkspace(
   assets: string,
   port = 0
 ): Promise<{ server: http.Server; url: string; token: string }> {
-  const { directory, snapshot } = currentGeneration(root);
+  currentGeneration(root);
   const config = readConfig(root);
   const token = crypto.randomBytes(32).toString('hex');
   let origin = '';
@@ -70,6 +71,22 @@ export async function serveWorkspace(
         const authorization = request.headers.authorization ?? '';
         if (authorization !== `Bearer ${token}`) {
           response.writeHead(401).end('Missing session authorization');
+          return;
+        }
+        const { directory, snapshot } = currentGeneration(root);
+        if (url.pathname === '/api/query') {
+          const encoded = url.searchParams.get('request') ?? '';
+          if (encoded.length > 32000) throw new Error('Query request is too large.');
+          const request = JSON.parse(encoded) as Record<string, unknown>;
+          const mode = String(request.mode ?? 'structural');
+          json(
+            await callTool(
+              root,
+              ['definition', 'references', 'callers', 'callees'].includes(mode) ? mode : 'query',
+              request,
+              controller.signal
+            )
+          );
           return;
         }
         if (url.pathname === '/api/status') {

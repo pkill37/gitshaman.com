@@ -5,7 +5,8 @@ declare module 'better-sqlite3' {
   }
 
   export interface BetterSqlite3Statement {
-    all(): Array<Record<string, unknown>>;
+    iterate(...params: unknown[]): Iterable<Record<string, unknown>>;
+    all(...params: unknown[]): Array<Record<string, unknown>>;
     bind(...params: unknown[]): this;
     get(...params: unknown[]): Record<string, unknown> | undefined;
     run(...params: unknown[]): BetterSqlite3RunResult;
