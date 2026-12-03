@@ -19,12 +19,14 @@
     "prebuild": "npm run engine:build && npm run curated:generate",
     "prelint": "npm run curated:generate",
     "precorpus:sync": "npm run engine:build && npm run curated:generate",
+    "prerepo:sync": "npm run engine:build && npm run curated:generate",
     "predev": "npm run engine:build && tsx scripts/curated-contributions.ts && tsx scripts/prepare-public-assets.ts --dev --sqljs",
     "dev": "next dev --turbopack",
     "build": "tsx scripts/build.ts",
     "start": "serve -l 3000 out",
     "clean": "rm -rf repos public/repos public/sqljs public/public-stage-manifest.json out .next .eslintcache",
     "corpus:sync": "EXPLORAR_SKIP_SEMANTIC_ENRICHMENT=1 tsx scripts/download-repos.ts --depth=1",
+    "repo:sync": "EXPLORAR_SKIP_SEMANTIC_ENRICHMENT=1 tsx scripts/download-repos.ts --android --depth=1",
     "corpus:semantic": "tsx scripts/prepare-compilation-databases.ts",
     "corpus:check": "tsx scripts/check-corpus-indexes.ts",
     "corpus:deploy": "tsx scripts/deploy-r2.ts",
@@ -45,7 +47,8 @@
     "relationships:generate": "tsx scripts/repository-relationships.ts",
     "engine:build": "node scripts/build-engine.mjs && node scripts/build-engine.mjs --wasm",
     "engine:test": "node scripts/test-engine.mjs",
-    "bench:engine": "tsx scripts/bench/run.ts"
+    "bench:engine": "tsx scripts/bench/run.ts",
+    "bench:indexer": "tsx scripts/bench/indexer.ts"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.1",

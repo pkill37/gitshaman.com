@@ -1,5 +1,7 @@
 import type { FileNode } from '@/types';
 
+export const ANDROID_BASE_REVISION = 'refs/tags/android-17.0.0_r1';
+
 export const ANDROID_CORE_PROJECTS = [
   'frameworks/base',
   'frameworks/native',

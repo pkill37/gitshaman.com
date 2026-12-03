@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "owner": "aosp-mirror",
+  "repo": "platform_manifest",
+  "manifestCommit": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+  "projects": [
+    {
+      "path": "frameworks/base",
+      "name": "platform/frameworks/base",
+      "url": "https://android.googlesource.com/platform/frameworks/base",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [],
+      "commit": "94b4c163b7dfe5ce3607f7bb8456f9573f7de57d"
+    },
+    {
+      "path": "frameworks/native",
+      "name": "platform/frameworks/native",
+      "url": "https://android.googlesource.com/platform/frameworks/native",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [],
+      "commit": "ae266dcb706d083868578cfedce381ef44488a07"
+    },
+    {
+      "path": "frameworks/av",
+      "name": "platform/frameworks/av",
+      "url": "https://android.googlesource.com/platform/frameworks/av",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [],
+      "commit": "475269ec44acec82792be6b01fb8e16357d4d2c8"
+    },
+    {
+      "path": "art",
+      "name": "platform/art",
+      "url": "https://android.googlesource.com/platform/art",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [],
+      "commit": "b753cf97923c3695338d21466fa14c57b480a59a"
+    },
+    {
+      "path": "bionic",
+      "name": "platform/bionic",
+      "url": "https://android.googlesource.com/platform/bionic",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [],
+      "commit": "06356e41c5ed7b12220b24c05ba4fdb873b126a7"
+    },
+    {
+      "path": "libcore",
+      "name": "platform/libcore",
+      "url": "https://android.googlesource.com/platform/libcore",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [],
+      "commit": "4ebfb391ee0109d16abe6e2bc965724b940928c5"
+    },
+    {
+      "path": "system/core",
+      "name": "platform/system/core",
+      "url": "https://android.googlesource.com/platform/system/core",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [],
+      "commit": "545d2487e38192a2ce25040897ced877cf6b4f53"
+    },
+    {
+      "path": "system/sepolicy",
+      "name": "platform/system/sepolicy",
+      "url": "https://android.googlesource.com/platform/system/sepolicy",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [],
+      "commit": "e066568e98d86db31a9346d30977f3632fa7073c"
+    },
+    {
+      "path": "build/make",
+      "name": "platform/build",
+      "url": "https://android.googlesource.com/platform/build",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [
+        {
+          "kind": "linkfile",
+          "src": "CleanSpec.mk",
+          "dest": "build/CleanSpec.mk"
+        },
+        {
+          "kind": "linkfile",
+          "src": "buildspec.mk.default",
+          "dest": "build/buildspec.mk.default"
+        },
+        {
+          "kind": "linkfile",
+          "src": "core",
+          "dest": "build/core"
+        },
+        {
+          "kind": "linkfile",
+          "src": "envsetup.sh",
+          "dest": "build/envsetup.sh"
+        },
+        {
+          "kind": "linkfile",
+          "src": "target",
+          "dest": "build/target"
+        },
+        {
+          "kind": "linkfile",
+          "src": "tools",
+          "dest": "build/tools"
+        }
+      ],
+      "commit": "5ce6f787337d0223710bf7d4a16dbe6d2a35f777"
+    },
+    {
+      "path": "build/soong",
+      "name": "platform/build/soong",
+      "url": "https://android.googlesource.com/platform/build/soong",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [
+        {
+          "kind": "linkfile",
+          "src": "root.bp",
+          "dest": "Android.bp"
+        },
+        {
+          "kind": "linkfile",
+          "src": "bootstrap.bash",
+          "dest": "bootstrap.bash"
+        }
+      ],
+      "commit": "6722dd8833db7482df1a2543ca3fcf67ddf0f7b1"
+    },
+    {
+      "path": "packages/apps/Settings",
+      "name": "platform/packages/apps/Settings",
+      "url": "https://android.googlesource.com/platform/packages/apps/Settings",
+      "revision": "refs/tags/android-17.0.0_r1",
+      "mappings": [],
+      "commit": "213829fb67f5e070029e0513a088f31bc8f5c1ed"
+    }
+  ]
+}

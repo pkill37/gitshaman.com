@@ -28,7 +28,14 @@ export async function buildNativeCodeIndex(
       continue;
     }
     if (node.type !== 'file') continue;
-    const content = fs.readFileSync(path.join(root, node.path));
+    const source = path.join(root, node.path);
+    // Snapshot manifests also label symlinks as files. Do not follow them:
+    // they may target directories, missing files, or paths outside the snapshot.
+    if (!fs.lstatSync(source, { throwIfNoEntry: false })?.isFile()) {
+      excluded++;
+      continue;
+    }
+    const content = fs.readFileSync(source);
     if (content.includes(0)) {
       excluded++;
       continue;

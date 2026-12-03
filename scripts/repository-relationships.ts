@@ -36,7 +36,7 @@ export function generateRepositoryRelationships(root = process.cwd()) {
       );
     }
     if (config.androidWorkspace) {
-      const filename = `${config.slug}.json`;
+      const filename = `${config.id}.json`;
       const source = path.join(root, 'src/curated/android-locks', filename);
       // Locks are committed and available even when corpus downloads are skipped.
       if (!fs.existsSync(source)) throw new Error(`Missing Android relationship input: ${source}`);

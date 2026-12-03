@@ -79,11 +79,13 @@ export async function serveWorkspace(
           if (encoded.length > 32000) throw new Error('Query request is too large.');
           const request = JSON.parse(encoded) as Record<string, unknown>;
           const mode = String(request.mode ?? 'structural');
+          const namedTool = ['definition', 'references', 'callers', 'callees'].includes(mode);
+          const { mode: _mode, ...toolArguments } = request;
           json(
             await callTool(
               root,
-              ['definition', 'references', 'callers', 'callees'].includes(mode) ? mode : 'query',
-              request,
+              namedTool ? mode : 'query',
+              namedTool ? toolArguments : request,
               controller.signal
             )
           );

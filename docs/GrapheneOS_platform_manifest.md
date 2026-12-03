@@ -325,7 +325,7 @@ fileRecommendations:
       type: source
 ---
 
-Both pinned manifests identify `android-17.0.0_r1` as their AOSP baseline, but each forked project has its own locked commit. Compare [GrapheneOS project selection](default.xml) with [LineageOS project selection](repo:LineageOS/android/default.xml) before assuming that identical baseline tags make the fork contents identical.
+All three pinned manifests identify `android-17.0.0_r1` as their AOSP baseline, but each forked project has its own locked commit. Compare [GrapheneOS project selection](default.xml), [LineageOS project selection](repo:LineageOS/android/default.xml), and [stock AOSP](repo:aosp-mirror/platform_manifest/default.xml) before assuming that identical baseline tags make the fork contents identical.
 
 The exec-spawning case now supplies a specific comparison: GrapheneOS has AswUseExecSpawning, ZygoteExtraArgs, and ExecSpawning in its hosted framework; the corresponding ExecSpawning class is absent from the pinned LineageOS framework snapshot. Compare the [GrapheneOS Zygote connection](frameworks/base/core/java/com/android/internal/os/ZygoteConnection.java:L276) with [LineageOS's version](repo:LineageOS/android/frameworks/base/core/java/com/android/internal/os/ZygoteConnection.java). This establishes a difference in the inspected source, not a complete assessment of either distribution's process security.
 

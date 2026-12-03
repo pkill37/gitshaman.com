@@ -7,22 +7,23 @@ import GrapheneOSPlatformManifestMd3 from '../../../docs/GrapheneOS_platform_man
 import LineageOSAndroidMd4 from '../../../docs/LineageOS_android.md?raw';
 import TrustedFirmwareMTrustedFirmwareMMd5 from '../../../docs/TrustedFirmware-M_trusted-firmware-m.md?raw';
 import ZenofexSoCBootROMsMd6 from '../../../docs/Zenofex_SoC-BootROMs.md?raw';
-import appleOssDistributionsXnuMd7 from '../../../docs/apple-oss-distributions_xnu.md?raw';
-import bminorGlibcMd8 from '../../../docs/bminor_glibc.md?raw';
-import freebsdFreebsdSrcMd9 from '../../../docs/freebsd_freebsd-src.md?raw';
-import gccMirrorGccMd10 from '../../../docs/gcc-mirror_gcc.md?raw';
-import ghostbsdGhostbsdSrcMd11 from '../../../docs/ghostbsd_ghostbsd-src.md?raw';
-import golangGoMd12 from '../../../docs/golang_go.md?raw';
-import littlekernelLkMd13 from '../../../docs/littlekernel_lk.md?raw';
-import llvmProjectMd14 from '../../../docs/llvm_project.md?raw';
-import microsoftTypescriptGoMd15 from '../../../docs/microsoft_typescript-go.md?raw';
-import mrcxlinuxSrv03rtmAnikaMd16 from '../../../docs/mrcxlinux_srv03rtm-anika.md?raw';
-import nextbsdReduxNextbsdKernelMd17 from '../../../docs/nextbsd-redux_nextbsd-kernel.md?raw';
-import pythonCpythonMd18 from '../../../docs/python_cpython.md?raw';
-import reactosReactosMd19 from '../../../docs/reactos_reactos.md?raw';
-import seL4SeL4Md20 from '../../../docs/seL4_seL4.md?raw';
-import torvaldsLinuxMd21 from '../../../docs/torvalds_linux.md?raw';
-import zephyrprojectRtosZephyrMd22 from '../../../docs/zephyrproject-rtos_zephyr.md?raw';
+import aospMirrorPlatformManifestMd7 from '../../../docs/aosp-mirror_platform_manifest.md?raw';
+import appleOssDistributionsXnuMd8 from '../../../docs/apple-oss-distributions_xnu.md?raw';
+import bminorGlibcMd9 from '../../../docs/bminor_glibc.md?raw';
+import freebsdFreebsdSrcMd10 from '../../../docs/freebsd_freebsd-src.md?raw';
+import gccMirrorGccMd11 from '../../../docs/gcc-mirror_gcc.md?raw';
+import ghostbsdGhostbsdSrcMd12 from '../../../docs/ghostbsd_ghostbsd-src.md?raw';
+import golangGoMd13 from '../../../docs/golang_go.md?raw';
+import littlekernelLkMd14 from '../../../docs/littlekernel_lk.md?raw';
+import llvmProjectMd15 from '../../../docs/llvm_project.md?raw';
+import microsoftTypescriptGoMd16 from '../../../docs/microsoft_typescript-go.md?raw';
+import mrcxlinuxSrv03rtmAnikaMd17 from '../../../docs/mrcxlinux_srv03rtm-anika.md?raw';
+import nextbsdReduxNextbsdKernelMd18 from '../../../docs/nextbsd-redux_nextbsd-kernel.md?raw';
+import pythonCpythonMd19 from '../../../docs/python_cpython.md?raw';
+import reactosReactosMd20 from '../../../docs/reactos_reactos.md?raw';
+import seL4SeL4Md21 from '../../../docs/seL4_seL4.md?raw';
+import torvaldsLinuxMd22 from '../../../docs/torvalds_linux.md?raw';
+import zephyrprojectRtosZephyrMd23 from '../../../docs/zephyrproject-rtos_zephyr.md?raw';
 
 export const DOCS_MARKDOWN: Record<string, string> = {
   'ARM-software_arm-trusted-firmware.md': ARMSoftwareArmTrustedFirmwareMd1,
@@ -31,20 +32,21 @@ export const DOCS_MARKDOWN: Record<string, string> = {
   'LineageOS_android.md': LineageOSAndroidMd4,
   'TrustedFirmware-M_trusted-firmware-m.md': TrustedFirmwareMTrustedFirmwareMMd5,
   'Zenofex_SoC-BootROMs.md': ZenofexSoCBootROMsMd6,
-  'apple-oss-distributions_xnu.md': appleOssDistributionsXnuMd7,
-  'bminor_glibc.md': bminorGlibcMd8,
-  'freebsd_freebsd-src.md': freebsdFreebsdSrcMd9,
-  'gcc-mirror_gcc.md': gccMirrorGccMd10,
-  'ghostbsd_ghostbsd-src.md': ghostbsdGhostbsdSrcMd11,
-  'golang_go.md': golangGoMd12,
-  'littlekernel_lk.md': littlekernelLkMd13,
-  'llvm_project.md': llvmProjectMd14,
-  'microsoft_typescript-go.md': microsoftTypescriptGoMd15,
-  'mrcxlinux_srv03rtm-anika.md': mrcxlinuxSrv03rtmAnikaMd16,
-  'nextbsd-redux_nextbsd-kernel.md': nextbsdReduxNextbsdKernelMd17,
-  'python_cpython.md': pythonCpythonMd18,
-  'reactos_reactos.md': reactosReactosMd19,
-  'seL4_seL4.md': seL4SeL4Md20,
-  'torvalds_linux.md': torvaldsLinuxMd21,
-  'zephyrproject-rtos_zephyr.md': zephyrprojectRtosZephyrMd22,
+  'aosp-mirror_platform_manifest.md': aospMirrorPlatformManifestMd7,
+  'apple-oss-distributions_xnu.md': appleOssDistributionsXnuMd8,
+  'bminor_glibc.md': bminorGlibcMd9,
+  'freebsd_freebsd-src.md': freebsdFreebsdSrcMd10,
+  'gcc-mirror_gcc.md': gccMirrorGccMd11,
+  'ghostbsd_ghostbsd-src.md': ghostbsdGhostbsdSrcMd12,
+  'golang_go.md': golangGoMd13,
+  'littlekernel_lk.md': littlekernelLkMd14,
+  'llvm_project.md': llvmProjectMd15,
+  'microsoft_typescript-go.md': microsoftTypescriptGoMd16,
+  'mrcxlinux_srv03rtm-anika.md': mrcxlinuxSrv03rtmAnikaMd17,
+  'nextbsd-redux_nextbsd-kernel.md': nextbsdReduxNextbsdKernelMd18,
+  'python_cpython.md': pythonCpythonMd19,
+  'reactos_reactos.md': reactosReactosMd20,
+  'seL4_seL4.md': seL4SeL4Md21,
+  'torvalds_linux.md': torvaldsLinuxMd22,
+  'zephyrproject-rtos_zephyr.md': zephyrprojectRtosZephyrMd23,
 };

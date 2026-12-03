@@ -14,7 +14,8 @@ import {
   androidUpstreamUrl,
   safeAndroidPath,
 } from '../src/lib/android/workspace';
-import { AndroidWorkspaceSource } from '../src/lib/android/source';
+import { AndroidWorkspaceSource, getAndroidWorkspaceSource } from '../src/lib/android/source';
+import { fetchRepositoryFile } from '../src/lib/github-api';
 import { CURATED_REPOS, type CuratedRepoConfig } from '../src/lib/curated-repos';
 import type { LoadedCodeIndex } from '../src/lib/code-index';
 
@@ -22,6 +23,47 @@ const sha = 'a'.repeat(40);
 const manifest = `<manifest><remote name="github" fetch=".."/><default remote="github" revision="refs/heads/release"/><project path="frameworks/base" name="example/base"><linkfile src="main.ts" dest="main.ts"/></project><include name="extra.xml"/></manifest>`;
 const extra = `<manifest><project path="system/core" name="example/core" revision="v1"/></manifest>`;
 const read = async (file: string) => ({ 'default.xml': manifest, 'extra.xml': extra })[file]!;
+
+test('missing Android snapshots explain platform failures and retry after publication', async (t) => {
+  const config = CURATED_REPOS.find((entry) => entry.owner === 'LineageOS')!;
+  const requests: string[] = [];
+  let published = false;
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    requests.push(url);
+    assert.ok(url.endsWith('/android/workspace.json'));
+    return published
+      ? Response.json({
+          version: 1,
+          owner: config.owner,
+          repo: config.repo,
+          manifestCommit: config.revision,
+          snapshot: 'a'.repeat(64),
+          projects: [],
+          aliases: [],
+          manifestTree: [],
+        })
+      : new Response(null, { status: 404 });
+  });
+  await assert.rejects(
+    fetchRepositoryFile(
+      config.owner,
+      config.repo,
+      config.revision,
+      'system/core/init/selinux.cpp',
+      {
+        sourceMode: 'r2-bucket',
+      }
+    ),
+    /Android source snapshot is unavailable.*platform sources have not been published/
+  );
+  assert.equal(requests.length, 1, 'does not request platform source from the manifest repo');
+  published = true;
+  assert.ok(
+    await getAndroidWorkspaceSource(config.owner, config.repo, config.revision, 'r2-bucket')
+  );
+  assert.equal(requests.length, 2, 'a missing pointer is not cached for the rest of the session');
+});
 
 test('Android manifests resolve includes, relative remotes, inherited revisions, extension and removal', async () => {
   const projects = await resolveAndroidManifest(
@@ -68,13 +110,13 @@ test('Android manifests reject cycles, entities, conflicting projects and unsafe
   );
 });
 
-test('both curated manifests select all required core paths and distribution remotes', async () => {
+test('curated manifests select all required core paths and upstream remotes', async () => {
   for (const config of CURATED_REPOS.filter((entry) => entry.androidWorkspace)) {
     const root = path.join('repos', config.owner, config.repo, config.revision);
     if (!fs.existsSync(root)) continue;
     const projects = await resolveAndroidManifest(
       async (file) => fs.readFileSync(path.join(root, file), 'utf8'),
-      `https://github.com/${config.owner}/${config.repo}`
+      config.androidWorkspace!.manifestUrl ?? `https://github.com/${config.owner}/${config.repo}`
     );
     for (const mount of config.androidWorkspace!.projects)
       assert.ok(
@@ -86,7 +128,9 @@ test('both curated manifests select all required core paths and distribution rem
     );
     assert.equal(
       projects.find((entry) => entry.path === 'frameworks/base')!.url,
-      `https://github.com/${config.owner}/${config.owner === 'LineageOS' ? 'android_frameworks_base' : 'platform_frameworks_base'}`
+      config.androidWorkspace!.manifestUrl
+        ? 'https://android.googlesource.com/platform/frameworks/base'
+        : `https://github.com/${config.owner}/${config.owner === 'LineageOS' ? 'android_frameworks_base' : 'platform_frameworks_base'}`
     );
   }
 });
@@ -100,7 +144,10 @@ test('workspace snapshots pin revisions, merge paths, bound index lifetime and p
       owner: 'example',
       repo: 'manifest',
       revision: sha,
-      androidWorkspace: { projects: ['frameworks/base', 'system/core'] },
+      androidWorkspace: {
+        projects: ['frameworks/base', 'system/core'],
+        manifestUrl: 'https://source.example/manifest',
+      },
     };
     const corpusRoot = path.join(temporary, 'repos'),
       lockRoot = path.join(temporary, 'locks');
@@ -135,7 +182,7 @@ test('workspace snapshots pin revisions, merge paths, bound index lifetime and p
     assert.equal(resolveAndroidAlias(workspace, 'main.ts'), 'frameworks/base/main.ts');
     assert.equal(
       androidUpstreamUrl(workspace.projects[0], 'frameworks/base/main.ts', 2),
-      `https://github.com/example/base/blob/${sha}/main.ts#L2`
+      `https://source.example/example/base/blob/${sha}/main.ts#L2`
     );
     const artifactRoot = path.join(root, 'android', 'snapshots', workspace.snapshot);
     let manifestFetches = 0;

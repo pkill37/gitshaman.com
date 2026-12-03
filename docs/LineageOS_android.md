@@ -46,7 +46,7 @@ fileRecommendations:
       type: source
 ---
 
-LineageOS's [default manifest](default.xml) combines a GitHub default revision of lineage-24.0 with an AOSP remote pinned to `android-17.0.0_r1`. Revision precedence is project override, selected remote revision, then default revision. Thus frameworks/base inherits the LineageOS branch, while build/blueprint selects the AOSP remote's Android tag. Ignoring the remote revision would misidentify part of the checkout.
+LineageOS's [default manifest](default.xml) combines a GitHub default revision of lineage-24.0 with an AOSP remote pinned to `android-17.0.0_r1`. The [stock AOSP manifest](repo:aosp-mirror/platform_manifest/default.xml) and GrapheneOS guide track this same baseline. Revision precedence is project override, selected remote revision, then default revision. Thus frameworks/base inherits the LineageOS branch, while build/blueprint selects the AOSP remote's Android tag. Ignoring the remote revision would misidentify part of the checkout.
 
 The main manifest [includes the distribution fragment](snippets/lineage.xml). That fragment adds the Lineage SDK and other product projects to the selected source graph. A local manifest is a separate Repo mechanism that can further alter a checkout. Distinguish included distribution fragments from changes made by a device builder.
 

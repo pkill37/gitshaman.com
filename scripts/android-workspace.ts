@@ -107,14 +107,26 @@ export async function buildAndroidWorkspace(
       existingLock.repo !== config.repo)
   )
     throw new Error('Android lockfile identity changed; use --refresh');
-  const projects = await resolveAndroidManifest(async (file) => {
-    return fs.readFileSync(path.join(manifestRoot, safeAndroidPath(file)), 'utf8');
-  }, `https://github.com/${config.owner}/${config.repo}`);
+  const projects = await resolveAndroidManifest(
+    async (file) => {
+      return fs.readFileSync(path.join(manifestRoot, safeAndroidPath(file)), 'utf8');
+    },
+    config.androidWorkspace.manifestUrl ?? `https://github.com/${config.owner}/${config.repo}`
+  );
   const selected = config.androidWorkspace.projects.map((mount) => {
     const project = projects.find((entry) => entry.path === mount);
     if (!project) throw new Error(`Required Android project is absent from manifest: ${mount}`);
     return project;
   });
+  const expectedBaseline = config.androidWorkspace.aospRevision;
+  if (expectedBaseline) {
+    const blueprint = projects.find((project) => project.path === 'build/blueprint');
+    if (
+      blueprint?.url !== 'https://android.googlesource.com/platform/build/blueprint' ||
+      blueprint.revision !== expectedBaseline
+    )
+      throw new Error(`Android baseline mismatch for ${config.id}: expected ${expectedBaseline}`);
+  }
   if (
     existingLock &&
     (existingLock.projects.length !== selected.length ||

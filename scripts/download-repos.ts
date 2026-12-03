@@ -25,6 +25,7 @@ type ScriptOptions = {
   depth: number;
   list: boolean;
   reindex: boolean;
+  android?: boolean;
 };
 
 export type CorpusState = {
@@ -115,15 +116,21 @@ const BINARY_EXTENSIONS = new Set([
   '.bc', // LLVM bitcode (binary — distinct from .bc text source in some projects)
 ]);
 
-function parseArgs(argv: string[]): ScriptOptions {
+export function parseArgs(argv: string[]): ScriptOptions {
   const only: string[] = [];
   const skip: string[] = [];
   let depth = 1;
   let list = false;
   let reindex = false;
+  let android = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? '';
+
+    if (arg === '--android') {
+      android = true;
+      continue;
+    }
 
     if (arg === '--list') {
       list = true;
@@ -158,7 +165,7 @@ function parseArgs(argv: string[]): ScriptOptions {
     }
   }
 
-  return { only, skip, depth, list, reindex };
+  return { only, skip, depth, list, reindex, android };
 }
 
 function parseRepoSelector(selector: string): { key: string; branchOverride?: string } {
@@ -169,7 +176,7 @@ function parseRepoSelector(selector: string): { key: string; branchOverride?: st
   return { key, branchOverride };
 }
 
-function selectRepos(opts: ScriptOptions): CuratedRepoConfig[] {
+export function selectRepos(opts: ScriptOptions): CuratedRepoConfig[] {
   const skipSet = new Set(opts.skip.map((s) => parseRepoSelector(s).key));
   const onlySelectors = opts.only.map((s) => parseRepoSelector(s));
   const onlyKeySet = new Set(onlySelectors.map((s) => s.key));
@@ -183,6 +190,7 @@ function selectRepos(opts: ScriptOptions): CuratedRepoConfig[] {
       : [...CURATED_REPOS];
 
   return selectedRepos
+    .filter((r) => !opts.android || r.androidWorkspace)
     .filter((r) => !skipSet.has(toRepoKey(r.owner, r.repo)))
     .map((r) => {
       const override = branchOverrides.get(toRepoKey(r.owner, r.repo));
@@ -503,7 +511,7 @@ async function gitCloneShallow(
   const parentDir = path.dirname(repoDir);
   fs.mkdirSync(parentDir, { recursive: true });
 
-  const repoUrl = `https://github.com/${owner}/${repo}.git`;
+  const repoUrl = config.androidWorkspace?.manifestUrl ?? `https://github.com/${owner}/${repo}.git`;
   const retryAttempts = getGitRetryAttempts();
   const retryBaseDelayMs = getGitRetryBaseDelayMs();
 
@@ -892,9 +900,10 @@ async function main() {
     `Retry policy: ${getGitRetryAttempts()} attempt(s) with exponential backoff from ${getGitRetryBaseDelayMs()}ms`
   );
 
+  const finalRepos = selectRepos(opts);
   if (opts.list) {
     console.log('\nCurated repos:');
-    for (const r of CURATED_REPOS) {
+    for (const r of finalRepos) {
       console.log(`- ${r.owner}/${r.repo}@${r.revision}`);
     }
     return;
@@ -903,7 +912,6 @@ async function main() {
   if (!fs.existsSync(REPOS_DIR)) {
     fs.mkdirSync(REPOS_DIR, { recursive: true });
   }
-  const finalRepos = selectRepos(opts);
   const codeIndexStats: RepoCodeIndexStats[] = [];
 
   await runPhase(

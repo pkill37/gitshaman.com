@@ -1,9 +1,9 @@
-import { ANDROID_CORE_PROJECTS } from './android/workspace';
+import { ANDROID_BASE_REVISION, ANDROID_CORE_PROJECTS } from './android/workspace';
 import contributions from '../curated/registry';
 import { validateContribution, type CuratedContribution } from './curated-contribution';
 
 export interface CuratedRepoConfig {
-  androidWorkspace?: { projects: string[] };
+  androidWorkspace?: { projects: string[]; manifestUrl?: string; aospRevision?: string };
   id: string;
   owner: string;
   repo: string;
@@ -403,8 +403,44 @@ export const BUILTIN_CURATED_REPOS: CuratedRepoConfig[] = [
     sitemapPriority: 0.75,
   },
   {
+    id: 'aosp-platform-manifest',
+    androidWorkspace: {
+      projects: [...ANDROID_CORE_PROJECTS],
+      manifestUrl: 'https://android.googlesource.com/platform/manifest',
+      aospRevision: ANDROID_BASE_REVISION,
+    },
+    owner: 'aosp-mirror',
+    repo: 'platform_manifest',
+    slug: 'aosp-android',
+    ref: 'android-17.0.0_r1',
+    revision: '5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f',
+    guideId: 'aosp-platform-manifest-guide',
+    displayName: 'AOSP',
+    icon: '🤖',
+    avatarFile: 'aosp.svg',
+    buildAvatarUrl: 'local:aosp.svg',
+    gradient: 'from-green-500/10 to-emerald-500/10',
+    category: 'AOSP',
+    description:
+      'Browse the upstream Android Open Source Project, from build configuration and boot to framework services, Binder, and ART.',
+    seoDescription:
+      'Explore standard AOSP Android 17 source with a guided tour of Repo manifests, Soong, init, Zygote, Binder, ART, Bionic, and SELinux.',
+    seoKeywords: [
+      'AOSP',
+      'Android source code',
+      'Android Open Source Project',
+      'Binder',
+      'ART',
+      'Soong',
+    ],
+    sitemapPriority: 0.8,
+  },
+  {
     id: 'lineageos-android',
-    androidWorkspace: { projects: [...ANDROID_CORE_PROJECTS, 'vendor/lineage'] },
+    androidWorkspace: {
+      projects: [...ANDROID_CORE_PROJECTS, 'vendor/lineage'],
+      aospRevision: ANDROID_BASE_REVISION,
+    },
     owner: 'LineageOS',
     repo: 'android',
     slug: 'lineageos-android',
@@ -435,7 +471,10 @@ export const BUILTIN_CURATED_REPOS: CuratedRepoConfig[] = [
   },
   {
     id: 'grapheneos-platform-manifest',
-    androidWorkspace: { projects: [...ANDROID_CORE_PROJECTS] },
+    androidWorkspace: {
+      projects: [...ANDROID_CORE_PROJECTS],
+      aospRevision: ANDROID_BASE_REVISION,
+    },
     owner: 'GrapheneOS',
     repo: 'platform_manifest',
     slug: 'grapheneos-platform-manifest',

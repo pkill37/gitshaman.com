@@ -13,6 +13,7 @@ import { getCorpusBuildSignature, type CorpusBuildTreeNode } from './corpus-buil
 import { CORPUS_REPOS_DIR } from './static-asset-paths';
 import { CURATED_REPOS } from '../src/lib/curated-repos';
 import { runPhase } from './tqdm';
+import { checkAndroidWorkspace } from './check-android-workspace';
 import {
   scanArtifacts,
   selectUploads,
@@ -360,6 +361,16 @@ export async function runAwsSync(
   ensureDir(CORPUS_REPOS_DIR, 'corpus repos');
   const repositories = selected.map((repo) => {
     const dir = path.join(CORPUS_REPOS_DIR, repo.owner, repo.repo, repo.revision);
+    if (repo.androidWorkspace) {
+      try {
+        checkAndroidWorkspace(repo, CORPUS_REPOS_DIR);
+      } catch (error) {
+        throw new Error(
+          `Cannot deploy incomplete Android workspace ${repo.owner}/${repo.repo}. Run npm run repo:sync -- --only=${repo.owner}/${repo.repo} first.`,
+          { cause: error }
+        );
+      }
+    }
     for (const file of ['repo-manifest.json', 'code-index.sqlite']) {
       if (!fs.existsSync(path.join(dir, file)))
         fail(

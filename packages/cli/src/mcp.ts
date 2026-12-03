@@ -11,6 +11,7 @@ const queryProperties = {
   anchors: { type: 'array', items: { type: 'string' }, maxItems: 32 },
   knownSymbols: { type: 'array', items: { type: 'string' }, maxItems: 256 },
   maxTokens: { type: 'integer', minimum: 1, maximum: 65536, default: 4096 },
+  limit: { type: 'integer', minimum: 1, maximum: 1000 },
   scope: { type: 'string' },
   sourcePath: { type: 'string', description: 'Call-site path for contextual disambiguation.' },
   line: { type: 'integer', minimum: 1 },
@@ -250,6 +251,11 @@ export async function callTool(
       Number(args.maxTokens) > 65536)
   )
     throw new Error('maxTokens must be 1–65536.');
+  if (
+    args.limit !== undefined &&
+    (!Number.isInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > 1000)
+  )
+    throw new Error('limit must be 1–1000.');
   for (const [field, limit] of [
     ['anchors', 32],
     ['knownSymbols', 256],
@@ -285,6 +291,7 @@ export async function callTool(
       anchors: args.anchors as string[] | undefined,
       knownSymbols: args.knownSymbols as string[] | undefined,
       maxTokens: args.maxTokens as number | undefined,
+      limit: args.limit as number | undefined,
       scope: args.scope as string | undefined,
       mode:
         name === 'symbols'

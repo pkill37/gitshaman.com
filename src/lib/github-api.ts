@@ -13,7 +13,7 @@ import {
   type CuratedRepoSourceMode,
 } from './repo-static';
 import { getDefaultCuratedRepoSourceMode } from './curated-content-url';
-import { getCuratedRepoRevision } from './curated-repos';
+import { getCuratedRepo, getCuratedRepoRevision } from './curated-repos';
 import { debugLog } from './browser-debug';
 import { readRepositoryFileResponse, type FileFetchResult } from './file-fetch-debug';
 import { isSafeRepositoryPath } from './github-url';
@@ -162,6 +162,18 @@ export async function fetchRepositoryFile(
 
   const android = await getAndroidWorkspaceSource(owner, repo, branch, sourceMode);
   if (android) return android.file(path, options?.signal);
+  const config = getCuratedRepo(owner, repo);
+  if (
+    branch === config?.revision &&
+    config.androidWorkspace?.projects.some(
+      (project) => path === project || path.startsWith(`${project}/`)
+    )
+  ) {
+    throw new GitHubApiError(
+      `Android source snapshot is unavailable from ${sourceMode} for ${owner}/${repo}@${branch}. The manifest is available, but the platform sources have not been published.`,
+      404
+    );
+  }
 
   if (isCuratedRepo(owner, repo)) {
     const staticResult = await tryFetchFileFromStorage(owner, repo, branch, path, sourceMode);

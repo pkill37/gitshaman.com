@@ -7,6 +7,37 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CURATED_REPOS } from '../src/lib/curated-repos';
 
+test('deployment rejects a manifest-only Android corpus before contacting R2', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deploy-android-preflight-'));
+  try {
+    const repo = CURATED_REPOS.find((entry) => entry.owner === 'LineageOS')!;
+    const local = path.join(root, 'repos', repo.owner, repo.repo, repo.revision);
+    await fs.mkdir(local, { recursive: true });
+    await fs.writeFile(path.join(local, 'repo-manifest.json'), JSON.stringify({ tree: [] }));
+    await fs.writeFile(path.join(local, 'code-index.sqlite'), 'index');
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        fileURLToPath(new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url)),
+        '--input-type=module',
+        '-e',
+        `import assert from 'node:assert/strict';
+         import { CURATED_REPOS } from ${JSON.stringify(new URL('../src/lib/curated-repos.ts', import.meta.url).href)};
+         import { runAwsSync } from ${JSON.stringify(new URL('../scripts/deploy-r2.ts', import.meta.url).href)};
+         await assert.rejects(runAwsSync(
+           { bucketName: 'test', accountId: 'test', accessKeyId: 'test', secretAccessKey: 'test' },
+           { repositories: CURATED_REPOS.filter(repo => repo.owner === 'LineageOS') }
+         ), /Cannot deploy incomplete Android workspace/);`,
+      ],
+      { cwd: root, encoding: 'utf8', timeout: 30_000 }
+    );
+    assert.equal(result.status, 0, `${result.error ?? ''}\n${result.stdout}\n${result.stderr}`);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('deployment uploads only the diff and repairs deletions on an unchanged deployment', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deploy-integration-'));
   try {

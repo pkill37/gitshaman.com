@@ -1,4 +1,37 @@
-# Retrieval benchmark
+# Engine benchmarks
+
+## Indexing throughput
+
+Build with `npm run cli:build`, then run the standalone indexing workload:
+
+```sh
+npm run bench:indexer -- --files 1000 --symbols 20 --repetitions 5 --output .cache/bench/indexer.json
+```
+
+This generates an isolated, deterministic corpus split across TypeScript, Rust, and Python.
+Each file contains the requested number of functions and local call edges. The benchmark verifies
+symbol and edge counts, cache reuse, and cached artifact equality before accepting timings.
+It never edits an existing repository. Temporary sources and indexes are removed on completion.
+
+The JSON report records raw samples, p50/p95 wall times, cold files/second and MiB/second,
+workload fingerprint, engine binary hash, revision, and hardware. Phases are:
+
+| Phase            | Work measured                                                                 |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `coreCold`       | Forced native parse and index build, including engine process startup         |
+| `coreCached`     | Native build reusing every parsed file; writes new index artifacts            |
+| `coreSingleEdit` | Native rebuild after adding one function; parses exactly one file             |
+| `cliCold`        | Forced CLI analysis including source selection, snapshots, and SQLite exports |
+| `cliUnchanged`   | CLI analysis reusing the existing generation                                  |
+| `cliSingleEdit`  | Complete CLI analysis after adding one function                               |
+
+`--workers 1` through `--workers 16` controls native core phases; CLI phases use the normal
+automatic worker count. CLI timings call `analyze()` directly and exclude Node/CLI startup.
+Embeddings and compiler enrichment are disabled. OS caches are not flushed, peak memory is
+unmeasured, and this synthetic workload does not predict every real repository's throughput.
+Use larger workloads and more repetitions for stable comparisons; five samples give a coarse p95.
+
+## Retrieval quality and latency
 
 Build first with `npm run cli:build`, then run:
 

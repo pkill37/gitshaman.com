@@ -31,7 +31,7 @@ const CURATED_REPO_CATEGORIES = [
   {
     id: 'aosp',
     title: 'AOSP',
-    slugs: ['lineageos-android', 'grapheneos-platform-manifest'],
+    slugs: ['aosp-android', 'lineageos-android', 'grapheneos-platform-manifest'],
   },
   {
     id: 'firmware',

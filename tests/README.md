@@ -10,7 +10,23 @@ npm test
 
 # One file while iterating
 npx playwright test tests/quality.spec.ts
+
+# CLI and native/WASM engine integration (build packaged CLI assets first)
+npm run cli:build
+node --import tsx --test tests/cli*.node.ts tests/engine*.node.ts
+
+# Rust core unit and indexer integration tests
+npm run engine:test
+
+# Repeatable indexing throughput measurements
+npm run bench:indexer -- --files 1000 --symbols 20 --repetitions 5 --output .cache/bench/indexer.json
 ```
+
+Rust indexer integration tests cover worker determinism, incremental cache reuse and recovery,
+edits/deletions/renames, stale source hashes, unsafe paths and escaping symlinks, empty indexes,
+invalid UTF-8 diagnostics, and incompatible or corrupted artifacts. CLI indexer tests exercise
+argument boundaries, generation publication after renames/deletions, and packaged query commands
+with JSON citations, token budgets, call edges, and missing-index/embedding errors.
 
 ## Server behavior
 

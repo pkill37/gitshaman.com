@@ -222,10 +222,27 @@ and repository references. See [CONTRIBUTING.md](CONTRIBUTING.md) for the guide 
 
 ### Android platform snapshots
 
-LineageOS and GrapheneOS have manifest-backed workspaces. `npm run corpus:sync` builds
-both their manifest repositories and the configured core platform projects. To rebuild only
+Stock AOSP, LineageOS, and GrapheneOS track the shared `android-17.0.0_r1` baseline.
+Workspace builds check the manifest's upstream Blueprint revision against that baseline
+before downloading projects. Distribution forks retain their own locked commits.
+Stock AOSP's manifest and projects are fetched directly from `android.googlesource.com`.
+
+AOSP, LineageOS, and GrapheneOS have manifest-backed workspaces. Run `npm run repo:sync` to download
+their manifest repositories and configured core platform projects and build the website search
+indexes. This uses shallow Git fetches and pinned component commits, reuses current snapshots,
+and does not require the Android `repo` tool or create a full developer checkout.
+
+```sh
+npm run repo:sync
+npm run repo:sync -- --only=LineageOS/android
+npm run repo:sync -- --list
+```
+
+`npm run corpus:sync` includes these Android sources alongside all other curated repositories.
+To rebuild only
 Android workspaces after their manifests are present, run `npm run corpus:android`.
-Use `-- --only=LineageOS/android` or `-- --only=GrapheneOS/platform_manifest` to select one.
+Use `-- --only=aosp-mirror/platform_manifest`, `-- --only=LineageOS/android`, or
+`-- --only=GrapheneOS/platform_manifest` to select one.
 
 Project commits are recorded in `src/curated/android-locks/` and reused on later builds.
 Update those commits deliberately with `npm run corpus:android -- --refresh`, review the

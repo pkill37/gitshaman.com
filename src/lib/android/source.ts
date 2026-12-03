@@ -360,6 +360,12 @@ export function getAndroidWorkspaceSource(
       return new AndroidWorkspaceSource(metadata, base);
     })();
     sources.set(base, request);
+    request.then(
+      (source) => {
+        if (!source) sources.delete(base);
+      },
+      () => undefined
+    );
     request.catch(() => sources.delete(base));
   }
   return sources.get(base)!;

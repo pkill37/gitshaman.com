@@ -4,9 +4,64 @@ import type { RelationshipCatalog } from '../../lib/repository-relationship-type
 const catalog: RelationshipCatalog = {
   "repositories": [
     {
+      "id": "android.googlesource.com/platform/art",
+      "name": "platform/art",
+      "url": "https://android.googlesource.com/platform/art"
+    },
+    {
+      "id": "android.googlesource.com/platform/bionic",
+      "name": "platform/bionic",
+      "url": "https://android.googlesource.com/platform/bionic"
+    },
+    {
+      "id": "android.googlesource.com/platform/build",
+      "name": "platform/build",
+      "url": "https://android.googlesource.com/platform/build"
+    },
+    {
+      "id": "android.googlesource.com/platform/build/soong",
+      "name": "platform/build/soong",
+      "url": "https://android.googlesource.com/platform/build/soong"
+    },
+    {
+      "id": "android.googlesource.com/platform/frameworks/av",
+      "name": "platform/frameworks/av",
+      "url": "https://android.googlesource.com/platform/frameworks/av"
+    },
+    {
+      "id": "android.googlesource.com/platform/frameworks/base",
+      "name": "platform/frameworks/base",
+      "url": "https://android.googlesource.com/platform/frameworks/base"
+    },
+    {
+      "id": "android.googlesource.com/platform/frameworks/native",
+      "name": "platform/frameworks/native",
+      "url": "https://android.googlesource.com/platform/frameworks/native"
+    },
+    {
       "id": "android.googlesource.com/platform/libcore",
       "name": "platform/libcore",
       "url": "https://android.googlesource.com/platform/libcore"
+    },
+    {
+      "id": "android.googlesource.com/platform/packages/apps/settings",
+      "name": "platform/packages/apps/Settings",
+      "url": "https://android.googlesource.com/platform/packages/apps/Settings"
+    },
+    {
+      "id": "android.googlesource.com/platform/system/core",
+      "name": "platform/system/core",
+      "url": "https://android.googlesource.com/platform/system/core"
+    },
+    {
+      "id": "android.googlesource.com/platform/system/sepolicy",
+      "name": "platform/system/sepolicy",
+      "url": "https://android.googlesource.com/platform/system/sepolicy"
+    },
+    {
+      "id": "aosp-mirror/platform_manifest",
+      "name": "aosp-mirror/platform_manifest",
+      "url": "https://github.com/aosp-mirror/platform_manifest"
     },
     {
       "id": "arm-software/cmsis_6",
@@ -510,6 +565,204 @@ const catalog: RelationshipCatalog = {
     }
   ],
   "relationships": [
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/art",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "art @ b753cf97923c3695338d21466fa14c57b480a59a",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: art @ b753cf97923c3695338d21466fa14c57b480a59a",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "art @ b753cf97923c3695338d21466fa14c57b480a59a",
+          "dependencyRevision": "b753cf97923c3695338d21466fa14c57b480a59a"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/bionic",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "bionic @ 06356e41c5ed7b12220b24c05ba4fdb873b126a7",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: bionic @ 06356e41c5ed7b12220b24c05ba4fdb873b126a7",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "bionic @ 06356e41c5ed7b12220b24c05ba4fdb873b126a7",
+          "dependencyRevision": "06356e41c5ed7b12220b24c05ba4fdb873b126a7"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/build/soong",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "build/soong @ 6722dd8833db7482df1a2543ca3fcf67ddf0f7b1",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: build/soong @ 6722dd8833db7482df1a2543ca3fcf67ddf0f7b1",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "build/soong @ 6722dd8833db7482df1a2543ca3fcf67ddf0f7b1",
+          "dependencyRevision": "6722dd8833db7482df1a2543ca3fcf67ddf0f7b1"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/build",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "build/make @ 5ce6f787337d0223710bf7d4a16dbe6d2a35f777",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: build/make @ 5ce6f787337d0223710bf7d4a16dbe6d2a35f777",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "build/make @ 5ce6f787337d0223710bf7d4a16dbe6d2a35f777",
+          "dependencyRevision": "5ce6f787337d0223710bf7d4a16dbe6d2a35f777"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/frameworks/av",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "frameworks/av @ 475269ec44acec82792be6b01fb8e16357d4d2c8",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: frameworks/av @ 475269ec44acec82792be6b01fb8e16357d4d2c8",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "frameworks/av @ 475269ec44acec82792be6b01fb8e16357d4d2c8",
+          "dependencyRevision": "475269ec44acec82792be6b01fb8e16357d4d2c8"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/frameworks/base",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "frameworks/base @ 94b4c163b7dfe5ce3607f7bb8456f9573f7de57d",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: frameworks/base @ 94b4c163b7dfe5ce3607f7bb8456f9573f7de57d",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "frameworks/base @ 94b4c163b7dfe5ce3607f7bb8456f9573f7de57d",
+          "dependencyRevision": "94b4c163b7dfe5ce3607f7bb8456f9573f7de57d"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/frameworks/native",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "frameworks/native @ ae266dcb706d083868578cfedce381ef44488a07",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: frameworks/native @ ae266dcb706d083868578cfedce381ef44488a07",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "frameworks/native @ ae266dcb706d083868578cfedce381ef44488a07",
+          "dependencyRevision": "ae266dcb706d083868578cfedce381ef44488a07"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/libcore",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "libcore @ 4ebfb391ee0109d16abe6e2bc965724b940928c5",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: libcore @ 4ebfb391ee0109d16abe6e2bc965724b940928c5",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "libcore @ 4ebfb391ee0109d16abe6e2bc965724b940928c5",
+          "dependencyRevision": "4ebfb391ee0109d16abe6e2bc965724b940928c5"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/packages/apps/settings",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "packages/apps/Settings @ 213829fb67f5e070029e0513a088f31bc8f5c1ed",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: packages/apps/Settings @ 213829fb67f5e070029e0513a088f31bc8f5c1ed",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "packages/apps/Settings @ 213829fb67f5e070029e0513a088f31bc8f5c1ed",
+          "dependencyRevision": "213829fb67f5e070029e0513a088f31bc8f5c1ed"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/system/core",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "system/core @ 545d2487e38192a2ce25040897ced877cf6b4f53",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: system/core @ 545d2487e38192a2ce25040897ced877cf6b4f53",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "system/core @ 545d2487e38192a2ce25040897ced877cf6b4f53",
+          "dependencyRevision": "545d2487e38192a2ce25040897ced877cf6b4f53"
+        }
+      ]
+    },
+    {
+      "source": "aosp-mirror/platform_manifest",
+      "target": "android.googlesource.com/platform/system/sepolicy",
+      "kind": "contains",
+      "label": "selects project",
+      "context": "system/sepolicy @ e066568e98d86db31a9346d30977f3632fa7073c",
+      "origin": "manifest",
+      "evidence": [
+        {
+          "url": "https://github.com/aosp-mirror/platform_manifest/blob/5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f/default.xml",
+          "description": "aosp-android-android-lock.json: system/sepolicy @ e066568e98d86db31a9346d30977f3632fa7073c",
+          "revision": "5bc9a7ce1cd78dd53613bbfd0ebf506e1e4adb0f",
+          "path": "aosp-android-android-lock.json",
+          "declaration": "system/sepolicy @ e066568e98d86db31a9346d30977f3632fa7073c",
+          "dependencyRevision": "e066568e98d86db31a9346d30977f3632fa7073c"
+        }
+      ]
+    },
     {
       "source": "freertos/freertos-kernel",
       "target": "freertos/freertos-kernel-community-supported-ports",
