@@ -290,8 +290,10 @@ Run `npm run lint` separately for type, ESLint, formatting, guide prose, and Mar
 refreshes an out-of-date local corpus when needed,
 validates guides, stages shell assets, runs the static Next.js export, and writes a build report.
 
-Cloudflare Pages sets `CF_PAGES=1`, which skips local corpus generation and publishes the static
-shell. The deployed shell reads curated snapshots and indexes from the configured public R2 origin
+Cloudflare Pages sets `CF_PAGES=1`. When Cargo is missing, the build installs rustup into
+`.cache/cargo` and `.cache/rustup`; `rust-toolchain.toml` selects the pinned Rust version and WASM
+target. Pages skips local corpus generation and publishes the static shell. The deployed shell
+reads curated snapshots and indexes from the configured public R2 origin
 (`NEXT_PUBLIC_R2_PUBLIC_BASE_URL`; see [.env.example](.env.example)).
 Set `EXPLORAR_SKIP_CORPUS_BUILD=0` to force corpus generation in that environment.
 
