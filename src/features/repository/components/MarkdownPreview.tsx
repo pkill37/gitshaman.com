@@ -9,6 +9,8 @@ interface MarkdownPreviewProps {
   content: string;
   filePath: string;
   isLoading: boolean;
+  inline?: boolean;
+  fetchImage?: (path: string, signal?: AbortSignal) => Promise<Blob>;
   onOpenFile?: (
     path: string,
     searchPattern?: string,
@@ -23,6 +25,8 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   filePath,
   isLoading,
   onOpenFile,
+  inline = false,
+  fetchImage,
 }) => {
   const articleRef = useRef<HTMLElement | null>(null);
 
@@ -33,19 +37,51 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
       escapeHtmlBlocks: true,
     });
 
-    renderer.image = function ({ href, title, text, tokens }: Tokens.Image) {
+    const renderImage = (href: string, title: string | null | undefined, alt: string) => {
       const safeHref = href?.trim() || '';
-      if (!safeHref || hasUnsafeScheme(safeHref)) {
+      if (
+        !safeHref ||
+        hasUnsafeScheme(safeHref) ||
+        (/^[a-z][a-z\d+.-]*:/i.test(safeHref) && !/^https?:\/\//i.test(safeHref))
+      ) {
         return '';
       }
-
-      const repoPath = resolveRepoRelativePath(filePath, safeHref);
-      const src = repoPath ? '#' : escapeHtml(safeHref);
-      const repoAttr = repoPath ? ` data-repo-path="${escapeHtml(repoPath)}"` : '';
+      const repoPath = resolveRepoRelativePath(filePath, safeHref.split(/[?#]/)[0]);
+      let decodedPath = repoPath;
+      try {
+        if (repoPath) decodedPath = decodeURIComponent(repoPath);
+      } catch {
+        /* Preserve literal percent characters in repository filenames. */
+      }
+      const srcAttr = repoPath ? '' : ` src="${escapeHtml(safeHref)}"`;
+      const repoAttr = repoPath ? ` data-repo-image="${escapeHtml(decodedPath!)}"` : '';
       const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+      return `<img${srcAttr} alt="${escapeHtml(alt)}"${titleAttr}${repoAttr} />`;
+    };
+
+    renderer.image = function ({ href, title, text, tokens }: Tokens.Image) {
       const altText = tokens ? this.parser.parseInline(tokens, this.parser.textRenderer) : text;
-      const altAttr = escapeHtml(altText || '');
-      return `<img src="${src}" alt="${altAttr}"${titleAttr}${repoAttr} />`;
+      return renderImage(href, title, altText || '');
+    };
+
+    renderer.html = ({ text }: Tokens.HTML | Tokens.Tag) => {
+      if (!/<img\b/i.test(text) || typeof DOMParser === 'undefined') return escapeHtml(text);
+      const document = new DOMParser().parseFromString(text, 'text/html');
+      // Rebuild image tags from allowed attributes; never insert repository HTML directly.
+      const renderNode = (node: Node): string => {
+        if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.textContent ?? '');
+        if (!(node instanceof Element)) return '';
+        if (node.tagName === 'IMG') {
+          return renderImage(
+            node.getAttribute('src') ?? '',
+            node.getAttribute('title'),
+            node.getAttribute('alt') ?? ''
+          );
+        }
+        if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT'].includes(node.tagName)) return '';
+        return Array.from(node.childNodes).map(renderNode).join('');
+      };
+      return Array.from(document.body.childNodes).map(renderNode).join('');
     };
 
     marked.setOptions({
@@ -56,6 +92,33 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
     return marked.parse(content) as string;
   }, [content, filePath]);
+
+  useEffect(() => {
+    const root = articleRef.current;
+    if (!root || !fetchImage) return;
+    const controller = new AbortController();
+    const urls: string[] = [];
+    const images = Array.from(root.querySelectorAll<HTMLImageElement>('img[data-repo-image]'));
+    const paths = [...new Set(images.map((image) => image.dataset.repoImage!))];
+    for (const path of paths) {
+      void fetchImage(path, controller.signal)
+        .then((blob) => {
+          if (controller.signal.aborted) return;
+          const url = URL.createObjectURL(blob);
+          urls.push(url);
+          for (const image of images) if (image.dataset.repoImage === path) image.src = url;
+        })
+        .catch(() => {
+          if (!controller.signal.aborted)
+            for (const image of images)
+              if (image.dataset.repoImage === path) image.dataset.imageError = 'true';
+        });
+    }
+    return () => {
+      controller.abort();
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [html, fetchImage, isLoading]);
 
   useEffect(() => {
     const root = articleRef.current;
@@ -106,35 +169,42 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   }
 
   return (
-    <div className="vscode-editor" style={{ overflow: 'auto' }}>
+    <div
+      className={inline ? undefined : 'vscode-editor'}
+      style={{ overflow: inline ? undefined : 'auto' }}
+    >
       <div
         style={{
           maxWidth: '920px',
           margin: '0 auto',
-          padding: '32px 40px 48px',
-          color: 'var(--vscode-editor-foreground, #d4d4d4)',
-          lineHeight: 1.7,
-          fontSize: '15px',
+          padding: inline ? 0 : '32px 40px 48px',
+          color: inline ? 'inherit' : 'var(--vscode-editor-foreground, #d4d4d4)',
+          lineHeight: inline ? undefined : 1.7,
+          fontSize: inline ? '12px' : '15px',
+          fontFamily: 'inherit',
         }}
       >
-        <div
-          style={{
-            fontSize: '11px',
-            textTransform: 'uppercase',
-            letterSpacing: '0.08em',
-            color: 'var(--vscode-text-muted, #999)',
-            marginBottom: '20px',
-          }}
-        >
-          Markdown Preview
-        </div>
+        {!inline && (
+          <div
+            style={{
+              fontSize: '11px',
+              textTransform: 'uppercase',
+              letterSpacing: '0.08em',
+              color: 'var(--vscode-text-muted, #999)',
+              marginBottom: '20px',
+            }}
+          >
+            Markdown Preview
+          </div>
+        )}
         <article
           ref={articleRef}
           data-markdown-preview={filePath}
+          data-guide-markdown={inline ? filePath : undefined}
           dangerouslySetInnerHTML={{ __html: html }}
           onClick={(event) => {
             const target = event.target as HTMLElement;
-            const anchor = target.closest('a[data-repo-path], img[data-repo-path]');
+            const anchor = target.closest('a[data-repo-path]');
             if (!anchor) {
               return;
             }

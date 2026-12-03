@@ -20,6 +20,7 @@ export type LocalStatus = {
 };
 export class LocalRepositorySource implements RepositoryDataSource {
   readonly owner = 'local';
+  readonly readmeInGuide = true;
   repo = 'repository';
   revision = '';
   private treePromise?: Promise<FileNode[]>;
@@ -78,6 +79,9 @@ export class LocalRepositorySource implements RepositoryDataSource {
   }
   async file(file: string, signal?: AbortSignal): Promise<{ content: string }> {
     return (await this.request(`/api/file?path=${encodeURIComponent(file)}`, signal)).json();
+  }
+  async image(file: string, signal?: AbortSignal): Promise<Blob> {
+    return (await this.request(`/api/image?path=${encodeURIComponent(file)}`, signal)).blob();
   }
   index(): Promise<LoadedCodeIndex> {
     return (this.indexPromise ??= Promise.all([

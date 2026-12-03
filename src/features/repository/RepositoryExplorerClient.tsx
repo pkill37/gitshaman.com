@@ -22,6 +22,7 @@ import RepositoryRightPanel from './components/RepositoryRightPanel';
 import StatusBar from './components/StatusBar';
 import RepositoryHistory from './components/RepositoryHistory';
 import { useRepositoryGuide } from './useRepositoryGuide';
+import { getRepositoryDataSource } from '@/lib/repository-data-source';
 import { getProjectConfig, createGenericGuide } from '@/lib/project-guides';
 import { parseGuideMarkdown } from '@/features/guides/parser';
 import { debugLog } from '@/lib/browser-debug';
@@ -153,6 +154,8 @@ export default function RepositoryExplorerClient({
     : searchParams.get('ref') || effectiveDirectTarget?.branch;
   const { currentBranch, identifier } = useRepository();
   const [guideLocation, setGuideLocation] = useState('');
+  const [guideReadmePath, setGuideReadmePath] = useState('');
+  const readmeInGuide = !!getRepositoryDataSource(owner, repo)?.readmeInGuide;
   const [mode, setMode] = useState<'editor' | 'search' | 'entities' | 'semantic' | null>('editor');
   const [mobileExplorerRequest, setMobileExplorerRequest] = useState(0);
   // This value is calculated by the Server Component and serialized into the
@@ -410,6 +413,7 @@ export default function RepositoryExplorerClient({
     enabled: !projectConfig && !guideContent,
     onOpen: handleDiscoveredFile,
     location: guideLocation,
+    readmePath: guideReadmePath,
   });
   const guideSections = useMemo(() => {
     if (guideContent) {
@@ -439,6 +443,11 @@ export default function RepositoryExplorerClient({
   const [activeChapterId, setActiveChapterId] = useState<string | null>(
     () => defaultOpenIds[0] ?? guideSections[0]?.id ?? null
   );
+  const handleReadmeSelect = useCallback((path: string) => {
+    setGuideReadmePath(path);
+    setRightPanel('guide');
+    setActiveChapterId('repository-overview');
+  }, []);
   const activeChapterStorageKey = useMemo(() => {
     const sectionIds = guideSections.map((section) => section.id).join('|');
     return `${ACTIVE_CHAPTER_STORAGE_KEY_PREFIX}:${owner}/${repo}:${sectionIds}`;
@@ -808,6 +817,7 @@ export default function RepositoryExplorerClient({
               hideGuidePanel
               leftPaneWidth={leftPaneWidth}
               onSelectedFileChange={setGuideLocation}
+              onReadmeSelect={readmeInGuide ? handleReadmeSelect : undefined}
               layoutMode={
                 mode === 'search'
                   ? 'search'

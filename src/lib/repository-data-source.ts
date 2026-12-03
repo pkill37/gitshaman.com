@@ -9,9 +9,12 @@ export interface RepositoryDataSource {
   owner: string;
   repo: string;
   revision: string;
+  /** Show README.md selections in the guide instead of opening editor tabs. */
+  readmeInGuide?: boolean;
   workspace?: AndroidWorkspaceSource;
   tree(): Promise<FileNode[]>;
   file(path: string, signal?: AbortSignal): Promise<FileFetchResult>;
+  image?(path: string, signal?: AbortSignal): Promise<Blob>;
   index(): Promise<LoadedCodeIndex>;
   query?(request: EngineQuery, signal?: AbortSignal): Promise<EngineResponse>;
 }

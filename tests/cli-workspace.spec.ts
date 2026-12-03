@@ -11,6 +11,31 @@ let server: http.Server;
 let url: string;
 test.beforeAll(async () => {
   root = cliFixture();
+  fs.writeFileSync(
+    path.join(root, 'README.md'),
+    '# Example\n\nAuthentication and **token verification**.\n\n[Token source](src/token.ts)\n\n| Feature | Status |\n| --- | --- |\n| Search | Ready |\n\n```ts\nconst ready = true;\n```\n\n<script>window.readmeScriptRan = true</script>\n'
+  );
+  fs.writeFileSync(path.join(root, 'src/readme.md'), '# Nested README\n\nLocal documentation.\n');
+  fs.mkdirSync(path.join(root, 'assets'));
+  fs.writeFileSync(
+    path.join(root, 'assets/logo icon.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="blue"/></svg>'
+  );
+  fs.writeFileSync(
+    path.join(root, 'assets/pixel.png'),
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=',
+      'base64'
+    )
+  );
+  fs.appendFileSync(
+    path.join(root, 'README.md'),
+    '\n![Local raster](assets/pixel.png)\n\n![Local logo](assets/logo%20icon.svg?raw=1)\n\n<p align="center"><img src="assets/logo%20icon.svg" alt="HTML logo" onload="window.readmeScriptRan = true"></p>\n'
+  );
+  fs.appendFileSync(
+    path.join(root, 'src/readme.md'),
+    '\n![Parent image](../assets/pixel.png)\n\n![Remote badge](https://images.example.test/badge.svg)\n'
+  );
   fs.appendFileSync(
     path.join(root, 'src/token.ts'),
     '\nexport interface TokenOptions {\n  value: string;\n}\n'
@@ -98,6 +123,65 @@ test('file URLs retain focus and authorization across reloads', async ({ page })
   await page.getByRole('button', { name: 'File editor', exact: true }).click();
   await page.getByRole('button', { name: 'File editor', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Repository file tree' })).toBeVisible();
+});
+
+test('README selections render in the Guide without opening editor tabs', async ({ page }) => {
+  await page.route('https://images.example.test/badge.svg', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="12"><rect width="24" height="12" fill="green"/></svg>',
+    })
+  );
+  await page.goto(url);
+  const guide = page.locator('#repository-guide-panel');
+  const preview = guide.locator('[data-markdown-preview="README.md"]');
+  await expect(preview.getByRole('heading', { name: 'Example', exact: true })).toBeVisible({
+    timeout: 20000,
+  });
+  for (const name of ['Local raster', 'Local logo', 'HTML logo']) {
+    const image = preview.getByRole('img', { name, exact: true });
+    await expect(image).toBeVisible();
+    await expect
+      .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(image).toHaveAttribute('src', /^blob:/);
+    await expect(image).not.toHaveAttribute('onload');
+  }
+  expect(
+    await page.evaluate(() => (window as Window & { readmeScriptRan?: boolean }).readmeScriptRan)
+  ).toBeUndefined();
+  await preview.getByRole('link', { name: 'Token source', exact: true }).click();
+  await expect(page.locator('.monaco-editor').first()).toContainText('token.length');
+  const tree = page.getByRole('region', { name: 'Repository file tree' });
+  await page.getByRole('button', { name: 'Hide guide sidebar', exact: true }).click();
+  await tree.getByText('README.md', { exact: true }).click();
+  await expect(preview.getByRole('heading', { name: 'Example', exact: true })).toBeVisible();
+  await expect(preview.locator('strong')).toHaveText('token verification');
+  await expect(preview.getByRole('table')).toContainText('Ready');
+  await expect(preview.locator('pre')).toContainText('const ready = true;');
+  await expect(preview.locator('script')).toHaveCount(0);
+
+  await expect(page.locator('.vscode-tab[title="README.md"]')).toHaveCount(0);
+  await expect(page.locator('.monaco-editor').first()).toContainText('token.length');
+
+  const nested = new URL(url);
+  nested.searchParams.set('file', 'src/readme.md');
+  await page.goto(nested.toString());
+  await expect(
+    guide.locator('[data-markdown-preview="src/readme.md"]').getByRole('heading', {
+      name: 'Nested README',
+    })
+  ).toBeVisible();
+
+  await expect(page.locator('.vscode-tab[title="src/readme.md"]')).toHaveCount(0);
+  for (const name of ['Parent image', 'Remote badge']) {
+    const image = guide.getByRole('img', { name, exact: true });
+    await expect
+      .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+      .toBeGreaterThan(0);
+  }
+  await page.reload();
+  await expect(guide.locator('[data-markdown-preview="src/readme.md"]')).toBeVisible();
 });
 
 test('Find References opens the shared file-search view', async ({ page }) => {

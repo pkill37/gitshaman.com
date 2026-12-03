@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { currentGeneration, freshness, fileTree } from './analysis';
-import { readConfig, readEligibleFile, workingFiles } from './repository';
+import { readConfig, readEligibleFile, readRepositoryImage, workingFiles } from './repository';
 import { search } from './search';
 import { callTool } from './mcp';
 
@@ -16,6 +16,13 @@ const MIME: Record<string, string> = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.ico': 'image/x-icon',
 };
 
 function sendFile(file: string, response: http.ServerResponse): void {
@@ -47,7 +54,7 @@ export async function serveWorkspace(
       response.setHeader('Cache-Control', 'no-store');
       response.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'"
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https: http:; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'"
       );
       if (
         request.headers.host !== new URL(origin).host ||
@@ -74,6 +81,21 @@ export async function serveWorkspace(
           return;
         }
         const { directory, snapshot } = currentGeneration(root);
+        if (url.pathname === '/api/image') {
+          const file = url.searchParams.get('path') ?? '';
+          try {
+            const bytes = readRepositoryImage(root, file, config.analysis);
+            response.setHeader('Content-Type', MIME[path.extname(file).toLowerCase()]);
+            response.setHeader(
+              'Content-Security-Policy',
+              "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            );
+            response.end(bytes);
+          } catch {
+            response.writeHead(404).end('Image is excluded or unavailable');
+          }
+          return;
+        }
         if (url.pathname === '/api/query') {
           const encoded = url.searchParams.get('request') ?? '';
           if (encoded.length > 32000) throw new Error('Query request is too large.');

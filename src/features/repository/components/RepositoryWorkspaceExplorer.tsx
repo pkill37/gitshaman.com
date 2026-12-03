@@ -174,6 +174,7 @@ interface RepositoryWorkspaceExplorerProps {
   hideGuidePanel?: boolean;
   leftPaneWidth?: number;
   onSelectedFileChange?: (path: string) => void;
+  onReadmeSelect?: (path: string) => void;
   layoutMode?: 'editor' | 'search' | 'viewer' | 'semantic';
   sourceMode?: CuratedRepoSourceMode;
   workspaceTheme: WorkspaceTheme;
@@ -191,6 +192,7 @@ export default function RepositoryWorkspaceExplorer({
   hideGuidePanel = false,
   leftPaneWidth,
   onSelectedFileChange,
+  onReadmeSelect,
   layoutMode = 'editor',
   sourceMode,
   workspaceTheme,
@@ -735,8 +737,14 @@ export default function RepositoryWorkspaceExplorer({
       repoIdentifier
     );
 
-    const savedTabs = normalizeStoredTabs(loadFromLocalStorage(tabsKey, [], isEditorTabArray));
-    const savedActiveTabId = loadFromLocalStorage(activeTabKey, null, isStringOrNull);
+    const storedTabs = normalizeStoredTabs(loadFromLocalStorage(tabsKey, [], isEditorTabArray));
+    const savedTabs = onReadmeSelect
+      ? storedTabs.filter((tab) => !/(^|\/)readme\.md$/i.test(tab.path))
+      : storedTabs;
+    const storedActiveTabId = loadFromLocalStorage(activeTabKey, null, isStringOrNull);
+    const savedActiveTabId = savedTabs.some((tab) => tab.id === storedActiveTabId)
+      ? storedActiveTabId
+      : (savedTabs[0]?.id ?? null);
     const savedSelectedFile = loadFromLocalStorage(selectedFileKey, '', isString);
     const hasExplicitInitialFile =
       Boolean(initialFile) ||
@@ -764,7 +772,9 @@ export default function RepositoryWorkspaceExplorer({
         setActiveTabId(null);
       }
       if (savedSelectedFile) {
-        setSelectedFile(savedSelectedFile);
+        if (onReadmeSelect && /(^|\/)readme\.md$/i.test(savedSelectedFile)) {
+          if (!hasExplicitInitialFile) onReadmeSelect(savedSelectedFile);
+        } else setSelectedFile(savedSelectedFile);
       } else if (!hasExplicitInitialFile) {
         setSelectedFile('');
       }
@@ -772,7 +782,7 @@ export default function RepositoryWorkspaceExplorer({
     });
 
     return () => scheduledTimers.forEach((timer) => window.clearTimeout(timer));
-  }, [repoIdentifier, isHydrated, initialFile, owner, repo]);
+  }, [repoIdentifier, isHydrated, initialFile, owner, repo, onReadmeSelect]);
 
   // Save state to localStorage (only after hydration)
   useEffect(() => {
@@ -1126,6 +1136,10 @@ export default function RepositoryWorkspaceExplorer({
             searchScope
           );
       normalizedPath = resolvedFilePath.replace(/\/+$/, '');
+      if (onReadmeSelect && /(^|\/)readme\.md$/i.test(normalizedPath)) {
+        onReadmeSelect(normalizedPath);
+        return;
+      }
       const navigationNonce = ++navigationNonceRef.current;
       debugLog('[explorar:open-file] request', {
         filePath,
@@ -1184,7 +1198,7 @@ export default function RepositoryWorkspaceExplorer({
       setTabs((prev) => [...prev.map((t) => ({ ...t, isActive: false })), newTab]);
       setActiveTabId(newTab.id);
     },
-    [owner, repo, router, tabs, resolveSymbolNavigationLine, workspaceFilePaths]
+    [owner, repo, router, tabs, resolveSymbolNavigationLine, workspaceFilePaths, onReadmeSelect]
   );
 
   const guideOpenFileInTab = useCallback(

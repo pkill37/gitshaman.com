@@ -1,6 +1,7 @@
 import { downloadDirectoryContents } from './github-archive';
 import { fetchRepositoryFile } from './github-api';
 import { getDirectoryMetadata, getGitHubRepoIdentifier, type FileEntry } from './repo-storage';
+import { getRepositoryDataSource } from './repository-data-source';
 
 export interface RepositoryDiscovery {
   entries: FileEntry[];
@@ -78,7 +79,12 @@ export async function discoverRepository(
         });
         signal.throwIfAborted();
         if (entry === readme)
-          result.readme = { path: entry.path, content: content.slice(0, 12000) };
+          result.readme = {
+            path: entry.path,
+            content: getRepositoryDataSource(owner, repo)?.readmeInGuide
+              ? content
+              : content.slice(0, 12000),
+          };
         else {
           const json = JSON.parse(content) as Record<string, unknown>;
           if (!json || typeof json !== 'object') throw new Error('Invalid manifest');

@@ -151,6 +151,28 @@ test('local server authorizes requests, confines source, and exposes search and 
   });
   const origin = new URL(url).origin;
   const headers = { Authorization: `Bearer ${token}` };
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
+  fs.writeFileSync(path.join(root, 'logo.svg'), svg);
+  fs.mkdirSync(path.join(root, 'ignored'));
+  fs.writeFileSync(path.join(root, 'ignored/logo.svg'), svg);
+  fs.symlinkSync(path.join(root, 'logo.svg'), path.join(root, 'linked.svg'));
+  assert.equal((await fetch(`${origin}/api/image?path=logo.svg`)).status, 401);
+  const image = await fetch(`${origin}/api/image?path=logo.svg`, { headers });
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/svg+xml');
+  assert.equal(await image.text(), svg);
+  for (const file of [
+    '../logo.svg',
+    '.git/config',
+    'src/auth.ts',
+    'ignored/logo.svg',
+    'linked.svg',
+  ]) {
+    assert.equal(
+      (await fetch(`${origin}/api/image?path=${encodeURIComponent(file)}`, { headers })).status,
+      404
+    );
+  }
   assert.equal((await fetch(`${origin}/api/status`)).status, 401);
   assert.equal(
     (

@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   discoverRepository,
   discoveryRole,
   type RepositoryDiscovery,
 } from '@/lib/repository-discovery';
 import type { GuideSection } from '@/lib/project-guides';
+import MarkdownPreview from './components/MarkdownPreview';
+import { getRepositoryDataSource } from '@/lib/repository-data-source';
 
 const cache = new Map<string, { time: number; data: RepositoryDiscovery }>();
 const linkStyle = {
@@ -26,6 +28,7 @@ export function useRepositoryGuide({
   enabled,
   onOpen,
   location = '',
+  readmePath = '',
 }: {
   owner: string;
   repo: string;
@@ -33,7 +36,39 @@ export function useRepositoryGuide({
   enabled: boolean;
   onOpen: (path: string) => void;
   location?: string;
+  readmePath?: string;
 }): GuideSection[] {
+  const source = getRepositoryDataSource(owner, repo);
+  const renderReadme = !!source?.readmeInGuide;
+  const fetchImage = useCallback(
+    (path: string, signal?: AbortSignal) => {
+      if (!source?.image) return Promise.reject(new Error('Repository images are unavailable'));
+      return source.image(path, signal);
+    },
+    [source]
+  );
+  const [selectedReadme, setSelectedReadme] = useState<{
+    path: string;
+    content?: string;
+    error?: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!enabled || !renderReadme || !source || !readmePath) return;
+    const controller = new AbortController();
+    void source.file(readmePath, controller.signal).then(
+      ({ content }) => {
+        if (!controller.signal.aborted) setSelectedReadme({ path: readmePath, content });
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted)
+          setSelectedReadme({
+            path: readmePath,
+            error: error instanceof Error ? error.message : 'Unable to load README',
+          });
+      }
+    );
+    return () => controller.abort();
+  }, [enabled, source, renderReadme, readmePath, revision]);
   const [selection, setSelection] = useState({ repository: '', scope: '' });
   const repository = `${owner}/${repo}@${revision ?? ''}`;
   const scope = selection.repository === repository ? selection.scope : '';
@@ -95,6 +130,12 @@ export function useRepositoryGuide({
     const loading = state.key !== key || state.loading;
     const error = state.key === key ? state.error : undefined;
     const entries = data?.entries ?? [];
+    const readme =
+      renderReadme && readmePath
+        ? selectedReadme?.path === readmePath
+          ? selectedReadme
+          : { path: readmePath }
+        : data?.readme;
     const open = (path: string, label = path) => (
       <button type="button" style={linkStyle} onClick={() => onOpen(path)}>
         {label}
@@ -166,7 +207,23 @@ export function useRepositoryGuide({
             </button>
           )}
           {data?.description && <p>{data.description}</p>}
-          {data?.readme ? (
+          {renderReadme && readme ? (
+            <>
+              <p>{readme.path}</p>
+              {'error' in readme && readme.error ? (
+                <p role="alert">{readme.error}</p>
+              ) : (
+                <MarkdownPreview
+                  inline
+                  filePath={readme.path}
+                  content={readme.content ?? ''}
+                  isLoading={readme.content === undefined}
+                  onOpenFile={onOpen}
+                  fetchImage={source?.image ? fetchImage : undefined}
+                />
+              )}
+            </>
+          ) : data?.readme ? (
             <>
               <p>{open(data.readme.path, 'Open full README')}</p>
               <pre
@@ -288,5 +345,20 @@ export function useRepositoryGuide({
         docs.map((entry) => entry.path)
       ),
     ];
-  }, [state, key, owner, repo, revision, scope, repository, onOpen, location]);
+  }, [
+    state,
+    key,
+    owner,
+    repo,
+    revision,
+    scope,
+    repository,
+    onOpen,
+    location,
+    renderReadme,
+    readmePath,
+    selectedReadme,
+    source,
+    fetchImage,
+  ]);
 }

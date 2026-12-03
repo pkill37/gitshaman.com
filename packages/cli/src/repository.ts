@@ -154,12 +154,12 @@ export function safeRelative(file: string): boolean {
     !/[\x00-\x1f\x7f]/.test(file)
   );
 }
-function eligible(file: string): boolean {
+function eligible(file: string, image = false): boolean {
   const name = path.posix.basename(file);
   return (
     safeRelative(file) &&
     !file.split('/').some((part) => EXCLUDED.has(part)) &&
-    !BINARY.test(file) &&
+    (image || !BINARY.test(file)) &&
     !/^(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.gitconfig|credentials(?:\..*)?|id_(?:rsa|ed25519)(?:\.pub)?)$/i.test(
       name
     ) &&
@@ -204,8 +204,8 @@ export function selectFiles(
     )
     .sort();
 }
-export function readEligibleFile(root: string, file: string): Buffer {
-  if (!eligible(file)) throw new Error('File is outside the eligible repository source.');
+function readRepositoryBytes(root: string, file: string, image = false): Buffer {
+  if (!eligible(file, image)) throw new Error('File is outside the eligible repository source.');
   let current = root;
   for (const part of file.split('/')) {
     current = path.join(current, part);
@@ -221,11 +221,38 @@ export function readEligibleFile(root: string, file: string): Buffer {
     if (!stat.isFile() || stat.size > 8 * 1024 * 1024)
       throw new Error('File exceeds the 8 MiB source limit.');
     const bytes = fs.readFileSync(fd);
-    if (bytes.includes(0)) throw new Error('Binary file.');
+    if (!image && bytes.includes(0)) throw new Error('Binary file.');
     return bytes;
   } finally {
     fs.closeSync(fd);
   }
+}
+export function readEligibleFile(root: string, file: string): Buffer {
+  return readRepositoryBytes(root, file);
+}
+
+export function readRepositoryImage(
+  root: string,
+  file: string,
+  settings: AnalysisSettings
+): Buffer {
+  if (!eligible(file, true) || !/\.(?:png|jpe?g|gif|webp|avif|ico|svg)$/i.test(file))
+    throw new Error('Image is excluded or unavailable.');
+  const extra = fs.existsSync(path.join(root, '.gitshamanignore'))
+    ? fs.readFileSync(path.join(root, '.gitshamanignore'), 'utf8')
+    : '';
+  const candidates = git(root, [
+    'ls-files',
+    '--cached',
+    '--others',
+    '--exclude-standard',
+    '-z',
+    '--',
+    file,
+  ]).split('\0');
+  if (!candidates.includes(file) || ignore().add(settings.exclude).add(extra).ignores(file))
+    throw new Error('Image is excluded or unavailable.');
+  return readRepositoryBytes(root, file, true);
 }
 export function workingFiles(
   root: string,
