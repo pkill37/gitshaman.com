@@ -22,14 +22,17 @@ const eslintConfig = defineConfig([
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([
+    '**/._*',
     // Default ignores of eslint-config-next:
     '.cache/**',
     '.next/**',
     'out/**',
     'build/**',
     'packages/cli/dist/**',
+    'packages/webextension/dist/**',
     'packages/engine/dist/**',
-    'target/**',
+    'indexer/build*/**',
+    'indexer/vendor/**',
     'public/engine/**',
     'next-env.d.ts',
     // Ignore downloaded curated corpus and other generated static payloads

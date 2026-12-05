@@ -1,6 +1,5 @@
 import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
-import { withMonacoEditor } from './scripts/monaco-plugin';
 
 const nextConfig: NextConfig = {
   // Keep browser tests independent of a developer's running Next.js server.
@@ -46,11 +45,10 @@ const nextConfig: NextConfig = {
   },
 };
 
-// Automatically bundle Monaco Editor workers during build/dev
 export default function config(phase: string): NextConfig {
-  return withMonacoEditor({
+  return {
     ...nextConfig,
     // Let unlisted paths reach the 404 app-shell fallback in development.
     output: phase === PHASE_DEVELOPMENT_SERVER ? undefined : nextConfig.output,
-  });
+  };
 }

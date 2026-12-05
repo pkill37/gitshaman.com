@@ -123,9 +123,6 @@ function getAllGuideDocuments(): Map<string, GuideDocument> {
 
   for (const [filePath, markdown] of Object.entries(DOCS_MARKDOWN)) {
     try {
-      const frontmatter = matter(markdown).data;
-      const active = getCuratedRepo(String(frontmatter.owner), String(frontmatter.repo));
-      if (active?.contribution && active.guideId !== frontmatter.guideId) continue;
       const doc = parseGuideDocument(markdown, filePath);
       guidesCache.set(doc.metadata.guideId, doc);
     } catch (error) {
@@ -147,7 +144,7 @@ export function getGuideDocument(guideId: string): GuideDocument | null {
 /**
  * Get guide by owner/repo
  */
-export function getGuideByRepo(owner: string, repo: string): GuideDocument | null {
+function getGuideByRepo(owner: string, repo: string): GuideDocument | null {
   const guides = getAllGuideDocuments();
 
   for (const doc of guides.values()) {

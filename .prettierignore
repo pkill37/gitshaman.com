@@ -11,7 +11,6 @@ dist
 # Generated files
 next-env.d.ts
 *.tsbuildinfo
-src/curated/registry.ts
 
 # Logs
 *.log
@@ -27,8 +26,13 @@ src/curated/registry.ts
 
 # OS
 .DS_Store
+**/._*
 Thumbs.db
 
 # Guide content — written by hand/AI, not subject to Prettier formatting
 docs/
 
+
+# Vendored C grammars, runtime and recorded protocol fixtures
+indexer/vendor/
+indexer/tests/fixtures/

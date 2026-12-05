@@ -1,8 +1,9 @@
 import Dagre from '@dagrejs/dagre';
 import type { EngineResponse } from '../../packages/engine/src/types';
 import type { LoadedCodeIndex } from './code-index';
+import { isRecordEntity, RECORD_KINDS } from '../../packages/engine/src/entities';
 
-export interface EntityNode {
+interface EntityNode {
   id: string;
   name: string;
   kind: string;
@@ -11,7 +12,7 @@ export interface EntityNode {
   signature: string;
   language: string;
 }
-export interface EntityEdge {
+interface EntityEdge {
   id: string;
   source: string;
   target: string;
@@ -26,7 +27,7 @@ export interface EntityGraph {
 }
 export const ENTITY_WIDTH = 220;
 export const ENTITY_HEIGHT = 78;
-export function entityKind(kind: string) {
+function entityKind(kind: string) {
   if (/interface|trait/.test(kind)) return 'interface';
   if (/struct/.test(kind)) return 'struct';
   if (/class/.test(kind)) return 'class';
@@ -39,7 +40,7 @@ export function graphFromResponse(response: EngineResponse): EntityGraph {
   const nodes = [
     ...new Map(
       (response.definitions ?? [])
-        .filter((doc) => doc.kind !== 'text' && !doc.parentId)
+        .filter((doc) => !doc.parentId && isRecordEntity(doc))
         .map((doc) => [
           doc.id,
           {
@@ -77,11 +78,11 @@ export function graphFromLegacyIndex(index: LoadedCodeIndex, query: string): Ent
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const where = terms.map(() => '(lower(s.Name) LIKE ? OR lower(f.Path) LIKE ?)').join(' AND ');
   const statement = index.db.prepare(
-    `SELECT s.Id,s.Name,s.Kind,s.Language,s.Signature,s.StartLine,f.Path FROM Symbols s JOIN Files f ON f.Id=s.FileId WHERE s.IsDefinition=1 ${where ? `AND ${where}` : ''} ORDER BY f.Path,s.StartLine,s.Id LIMIT 81`
+    `SELECT s.Id,s.Name,s.Kind,s.Language,s.Signature,s.StartLine,f.Path FROM Symbols s JOIN Files f ON f.Id=s.FileId WHERE s.IsDefinition=1 AND s.Kind IN (${RECORD_KINDS.map(() => '?').join(',')}) AND trim(s.Name) != '' ${where ? `AND ${where}` : ''} ORDER BY f.Path,s.StartLine,s.Id LIMIT 81`
   );
   const nodes: EntityNode[] = [];
   try {
-    statement.bind(terms.flatMap((term) => [`%${term}%`, `%${term}%`]));
+    statement.bind([...RECORD_KINDS, ...terms.flatMap((term) => [`%${term}%`, `%${term}%`])]);
     while (statement.step()) {
       const row = statement.getAsObject();
       nodes.push({

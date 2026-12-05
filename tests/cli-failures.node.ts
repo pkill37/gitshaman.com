@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import Database from 'better-sqlite3';
 import { cliFixture } from './helpers/cli-fixture';
 import { analyze, currentGeneration } from '../packages/cli/src/analysis';
-import {
-  embedGeneration,
-  embeddingRequest,
-  embeddingSignature,
-} from '../packages/cli/src/embeddings';
 import {
   DEFAULT_CONFIG,
   readConfig,
@@ -41,7 +35,7 @@ test('writer locks are released after synchronous and asynchronous failures', as
   assert.equal(fs.existsSync(path.join(root, '.gitshaman/writer.lock')), false);
 });
 
-test('config validation handles malformed JSON, nulls, invalid endpoints, and non-string API key names', (t) => {
+test('config validation rejects malformed JSON and invalid analysis settings', (t) => {
   const root = cliFixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, 'gitshaman.json');
@@ -50,24 +44,13 @@ test('config validation handles malformed JSON, nulls, invalid endpoints, and no
     [],
     {},
     { ...DEFAULT_CONFIG, analysis: null },
-    ...[
-      'ftp://localhost',
-      'https://user:pass@example.com',
-      'https://example.com?key=1',
-      'https://example.com#key',
-      'invalid',
-    ].map((endpoint) => ({
-      ...DEFAULT_CONFIG,
-      embeddings: { ...DEFAULT_CONFIG.embeddings, endpoint },
-    })),
-    ...[['API_KEY'], 123, null].map((apiKeyEnv) => ({
-      ...DEFAULT_CONFIG,
-      embeddings: { ...DEFAULT_CONFIG.embeddings, apiKeyEnv },
-    })),
-    { ...DEFAULT_CONFIG, embeddings: { ...DEFAULT_CONFIG.embeddings, model: ' ' } },
+    { ...DEFAULT_CONFIG, version: 2 },
+    { ...DEFAULT_CONFIG, analysis: { ...DEFAULT_CONFIG.analysis, exclude: [123] } },
+    { ...DEFAULT_CONFIG, analysis: { ...DEFAULT_CONFIG.analysis, languages: null } },
+    { ...DEFAULT_CONFIG, analysis: { ...DEFAULT_CONFIG.analysis, enrichment: 'unknown' } },
   ]) {
     writeJson(file, value);
-    assert.throws(() => readConfig(root), /Invalid gitshaman.json|endpoint|apiKeyEnv/);
+    assert.throws(() => readConfig(root), /Invalid gitshaman.json/);
   }
   fs.writeFileSync(file, '{');
   assert.throws(() => readConfig(root), /Expected valid JSON/);
@@ -84,160 +67,16 @@ test('snapshot pointers reject corrupt and incompatible state', async (t) => {
     assert.throws(() => currentGeneration(root), /Invalid snapshot pointer/);
   }
   fs.unlinkSync(path.join(root, '.gitshaman/current.json'));
-  await analyze(root, { noEmbed: true });
+  await analyze(root);
   const { directory } = currentGeneration(root);
   writeJson(path.join(directory, 'snapshot.json'), null);
   assert.throws(() => currentGeneration(root), /Incompatible snapshot/);
 });
 
-test('unchanged analysis retries skipped embeddings and refreshes a changed model without reindexing', async (t) => {
+test('verify detects asset escapes and incompatible index metadata', async (t) => {
   const root = cliFixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  let requests = 0;
-  let unavailable = false;
-  const provider = http.createServer(async (request, response) => {
-    let body = '';
-    for await (const chunk of request) body += chunk;
-    requests++;
-    if (unavailable) {
-      response.writeHead(400).end();
-      return;
-    }
-    const input = JSON.parse(body).input as string[];
-    response.setHeader('Content-Type', 'application/json');
-    response.end(JSON.stringify({ embeddings: input.map(() => [1, 2, 3]) }));
-  });
-  t.after(() => {
-    provider.closeAllConnections();
-    provider.close();
-  });
-  await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
-  const address = provider.address();
-  assert(address && typeof address !== 'string');
-  const config = readConfig(root);
-  config.embeddings.endpoint = `http://127.0.0.1:${address.port}`;
-  writeJson(path.join(root, 'gitshaman.json'), config);
-  const initial = await analyze(root, { noEmbed: true });
-  const { directory } = currentGeneration(root);
-  const before = fs.readFileSync(path.join(directory, 'code-index.sqlite'));
-  const ready = await analyze(root, { withEmbeddings: true });
-  assert.equal(ready.generation, initial.generation);
-  assert.equal(ready.embeddings, 'ready');
-  const count = requests;
-  await analyze(root, { withEmbeddings: true });
-  assert.equal(requests, count, 'compatible embeddings should be reused');
-  config.embeddings.model = 'new-model';
-  writeJson(path.join(root, 'gitshaman.json'), config);
-  const refreshed = await analyze(root, { withEmbeddings: true });
-  assert.equal(refreshed.embeddings, 'ready');
-  assert.equal(refreshed.generation, initial.generation);
-  assert(requests > count);
-  assert.deepEqual(fs.readFileSync(path.join(directory, 'code-index.sqlite')), before);
-  config.embeddings.model = 'temporarily-missing';
-  writeJson(path.join(root, 'gitshaman.json'), config);
-  unavailable = true;
-  assert.equal((await analyze(root, { withEmbeddings: true })).embeddings, 'skipped');
-  unavailable = false;
-  assert.equal((await analyze(root, { withEmbeddings: true })).embeddings, 'ready');
-  fs.rmSync(path.join(root, '.gitshaman/embedding-cache.sqlite'));
-  fs.mkdirSync(path.join(root, '.gitshaman/embedding-cache.sqlite'));
-  const retrieval = fs.readFileSync(path.join(directory, 'retrieval.sqlite'));
-  await assert.rejects(embedGeneration(root, directory, config));
-  assert.deepEqual(fs.readFileSync(path.join(directory, 'retrieval.sqlite')), retrieval);
-  assert(!fs.readdirSync(directory).some((file) => file.startsWith('vectors-')));
-});
-
-test('OpenRouter embeddings validate authentication, response order, HTTP failures, retry, and cancellation', async (t) => {
-  let mode = 'success';
-  let calls = 0;
-  const provider = http.createServer(async (request, response) => {
-    for await (const _chunk of request) {
-      /* Drain request. */
-    }
-    calls++;
-    assert.equal(request.headers.authorization, 'Bearer fixture-key');
-    if (mode === 'retry' && calls === 1) {
-      response.writeHead(503).end();
-      return;
-    }
-    if (mode === 'cancel') {
-      response.writeHead(429).end();
-      return;
-    }
-    if (mode === 'error') {
-      response.writeHead(401).end();
-      return;
-    }
-    response.setHeader('Content-Type', 'application/json');
-    response.end(
-      JSON.stringify({
-        data:
-          mode === 'duplicate'
-            ? [
-                { index: 0, embedding: [1, 0] },
-                { index: 0, embedding: [0, 1] },
-              ]
-            : [
-                { index: 1, embedding: [0, 1] },
-                { index: 0, embedding: [1, 0] },
-              ],
-      })
-    );
-  });
-  t.after(() => {
-    provider.closeAllConnections();
-    provider.close();
-  });
-  await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
-  const address = provider.address();
-  assert(address && typeof address !== 'string');
-  const config = structuredClone(DEFAULT_CONFIG);
-  config.embeddings = {
-    provider: 'openrouter',
-    model: 'fixture',
-    endpoint: `http://127.0.0.1:${address.port}`,
-    apiKeyEnv: 'GITSHAMAN_TEST_EMBEDDING_KEY',
-  };
-  const previous = process.env.GITSHAMAN_TEST_EMBEDDING_KEY;
-  t.after(() => {
-    if (previous === undefined) delete process.env.GITSHAMAN_TEST_EMBEDDING_KEY;
-    else process.env.GITSHAMAN_TEST_EMBEDDING_KEY = previous;
-  });
-  delete process.env.GITSHAMAN_TEST_EMBEDDING_KEY;
-  await assert.rejects(embeddingRequest(config, ['a', 'b']), /apiKeyEnv/);
-  assert.equal(calls, 0);
-  process.env.GITSHAMAN_TEST_EMBEDDING_KEY = 'fixture-key';
-  assert.deepEqual(await embeddingRequest(config, ['a', 'b']), [
-    [1, 0],
-    [0, 1],
-  ]);
-  mode = 'duplicate';
-  await assert.rejects(embeddingRequest(config, ['a', 'b']), /duplicate indexes/);
-  mode = 'error';
-  await assert.rejects(embeddingRequest(config, ['a', 'b']), /HTTP 401/);
-  mode = 'retry';
-  calls = 0;
-  await embeddingRequest(config, ['a', 'b']);
-  assert.equal(calls, 2);
-  mode = 'cancel';
-  calls = 0;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 50);
-  try {
-    await assert.rejects(embeddingRequest(config, ['a', 'b'], controller.signal), /cancel|abort/i);
-  } finally {
-    clearTimeout(timer);
-  }
-  assert.equal(calls, 1);
-  provider.closeAllConnections();
-  await new Promise<void>((resolve) => provider.close(() => resolve()));
-  await assert.rejects(embeddingRequest(config, ['a', 'b']), /provider unavailable/);
-});
-
-test('verify detects asset escapes, incompatible indexes, incomplete vectors, and missing metadata', async (t) => {
-  const root = cliFixture();
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  await analyze(root, { noEmbed: true });
+  await analyze(root);
   const assets = path.join(root, '.gitshaman/test-assets');
   fs.mkdirSync(assets);
   fs.writeFileSync(path.join(assets, 'cli.js'), 'fixture');
@@ -255,38 +94,56 @@ test('verify detects asset escapes, incompatible indexes, incomplete vectors, an
   assert.throws(() => verify(root, assets), /asset/);
   writeJson(path.join(assets, 'integrity.json'), manifest);
   const { directory } = currentGeneration(root);
-  const db = new Database(path.join(directory, 'retrieval.sqlite'));
+  const db = new Database(path.join(directory, 'code-index.sqlite'));
   t.after(() => db.close());
-  db.prepare('INSERT INTO Vectors VALUES (?, ?)').run(1, '[1,0]');
-  assert.throws(() => verify(root, assets), /Unexpected legacy vectors/);
-  // Legacy snapshots retain their existing verification and vector format.
-  const legacy = currentGeneration(root).snapshot;
-  legacy.version = 1;
-  writeJson(path.join(directory, 'snapshot.json'), legacy);
-  assert.throws(() => verify(root, assets), /metadata is missing/);
-  db.prepare('INSERT INTO EmbeddingMetadata VALUES (?, ?)').run(
-    embeddingSignature(readConfig(root)),
-    2
-  );
-  assert.throws(() => verify(root, assets), /incompatible or incomplete/);
-  db.exec("INSERT OR REPLACE INTO Vectors SELECT Id, '[1,0]' FROM Chunks");
-  assert.equal(verify(root, assets).embeddings, 'ready');
-  db.exec('UPDATE EmbeddingMetadata SET Dimension = 3');
-  assert.throws(() => verify(root, assets), /dimensions/);
+  db.exec('UPDATE Metadata SET Version = 0');
+  assert.throws(() => verify(root, assets), /Index metadata does not match/);
+  await assert.rejects(search(directory, currentGeneration(root).snapshot, ''), /1–2000/);
   await assert.rejects(
-    search(directory, currentGeneration(root).snapshot, readConfig(root), ''),
+    search(directory, currentGeneration(root).snapshot, 'x'.repeat(2001)),
     /1–2000/
   );
-  await assert.rejects(
-    search(directory, currentGeneration(root).snapshot, readConfig(root), 'x'.repeat(2001)),
-    /1–2000/
+});
+
+test('version 1 snapshots retain lexical search and integrity verification', async (t) => {
+  const root = cliFixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const snapshot = { ...(await analyze(root)), version: 1 as const };
+  const { directory } = currentGeneration(root);
+  writeJson(path.join(directory, 'snapshot.json'), snapshot);
+  const db = new Database(path.join(directory, 'retrieval.sqlite'));
+  try {
+    db.exec(`
+      CREATE TABLE Chunks(Id INTEGER PRIMARY KEY, Path TEXT, StartLine INTEGER, EndLine INTEGER, Content TEXT);
+      CREATE VIRTUAL TABLE ChunkSearch USING fts5(Content, Path, content='Chunks', content_rowid='Id');
+      INSERT INTO Chunks VALUES(1, 'src/auth.ts', 1, 1, 'function authenticate() {}');
+      INSERT INTO ChunkSearch(rowid, Content, Path) SELECT Id, Content, Path FROM Chunks;
+    `);
+  } finally {
+    db.close();
+  }
+  const results = await search(directory, snapshot, 'authenticate');
+  assert.equal(results[0].path, 'src/auth.ts');
+  assert.equal(results[0].provider, 'lexical');
+  assert.equal(results[0].snapshot, snapshot.signature);
+  const assets = path.join(root, '.gitshaman/test-assets');
+  fs.mkdirSync(assets);
+  fs.writeFileSync(path.join(assets, 'cli.js'), 'fixture');
+  writeJson(path.join(assets, 'integrity.json'), { 'cli.js': sha256('fixture') });
+  assert.equal(verify(root, assets).ok, true);
+  const next = await analyze(root);
+  assert.equal(next.version, 2);
+  assert.equal(fs.existsSync(path.join(directory, 'retrieval.sqlite')), true);
+  assert.equal(
+    fs.existsSync(path.join(currentGeneration(root).directory, 'retrieval.sqlite')),
+    false
   );
 });
 
 test('workspace confines symlinked assets and survives a missing SQLite stream', async (t) => {
   const root = cliFixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  await analyze(root, { noEmbed: true });
+  await analyze(root);
   const assets = path.join(root, '.gitshaman/test-assets');
   fs.mkdirSync(assets);
   fs.writeFileSync(path.join(assets, 'index.html'), '<h1>Workspace</h1>');

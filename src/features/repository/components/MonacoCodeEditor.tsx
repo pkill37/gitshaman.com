@@ -513,7 +513,7 @@ const Editor = dynamic(
   }
 );
 
-interface MonacoCodeEditorProps {
+export interface MonacoCodeEditorProps {
   filePath: string;
   content: string;
   contentFilePath?: string;
@@ -2571,7 +2571,7 @@ const MonacoCodeEditor: React.FC<MonacoCodeEditorProps> = ({
             if (androidSource) {
               codeLens.command = {
                 id: 'explorar.showReferences',
-                title: 'Find references (core projects)',
+                title: 'Find references (workspace projects)',
                 arguments: [symbol.name, symbol.line],
               };
               return codeLens;

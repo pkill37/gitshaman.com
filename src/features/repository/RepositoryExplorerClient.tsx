@@ -20,7 +20,6 @@ import RightPanelRail from './components/RightPanelRail';
 import ExplorerIcon from './components/ExplorerIcon';
 import RepositoryRightPanel from './components/RepositoryRightPanel';
 import StatusBar from './components/StatusBar';
-import RepositoryHistory from './components/RepositoryHistory';
 import { useRepositoryGuide } from './useRepositoryGuide';
 import { getRepositoryDataSource } from '@/lib/repository-data-source';
 import { getProjectConfig, createGenericGuide } from '@/lib/project-guides';
@@ -30,16 +29,7 @@ import { useRepository } from '@/contexts/RepositoryContext';
 import { getCuratedRepoAccent, getCuratedRepoPath } from '@/lib/curated-repos';
 import type { GitHubUrlTarget } from '@/lib/github-url';
 import { resolveRepositoryNavigation } from '@/lib/github-url';
-import {
-  hasConfiguredR2BucketBaseUrl,
-  isLocalFilesystemCorpusAvailable,
-  normalizeCuratedRepoSourceMode,
-} from '@/lib/curated-content-url';
-import type { CuratedRepoSourceMode } from '@/lib/repo-static';
-import {
-  CORPUS_SOURCE_MODE_STORAGE_KEY,
-  getStoredCuratedRepoSourceMode,
-} from '@/lib/repository-preferences';
+import { resolveCuratedRepoSourceMode, type CuratedRepoSourceMode } from '@/lib/repo-static';
 import '@/app/vscode.css';
 
 const GUIDE_DEFAULT_WIDTH = 440;
@@ -53,7 +43,7 @@ const GUIDE_SIDEBAR_OPEN_STORAGE_KEY = 'repository-explorer-guide-sidebar-open';
 const ACTIVE_CHAPTER_STORAGE_KEY_PREFIX = 'repository-explorer-active-chapter';
 const WORKSPACE_THEME_STORAGE_KEY = 'repository-workspace-explorer-theme';
 const RIGHT_PANEL_STORAGE_KEY = 'repository-explorer-right-panel';
-type RightPanel = 'guide' | 'exploration' | null;
+type RightPanel = 'guide' | null;
 let navigationNonceCounter = 0;
 
 const subscribeToHydration = () => () => {};
@@ -158,9 +148,19 @@ export default function RepositoryExplorerClient({
   const readmeInGuide = !!getRepositoryDataSource(owner, repo)?.readmeInGuide;
   const [mode, setMode] = useState<'editor' | 'search' | 'entities' | 'semantic' | null>('editor');
   const [mobileExplorerRequest, setMobileExplorerRequest] = useState(0);
-  // This value is calculated by the Server Component and serialized into the
-  // RSC payload, so the server render and hydration render use the same source.
-  const [fileSourceMode, setFileSourceMode] = useState<CuratedRepoSourceMode>(initialSourceMode);
+  const sourceRevision = projectConfig?.defaultRevision;
+  const sourceKey = `${owner}/${repo}@${sourceRevision ?? ''}`;
+  const usesLocalAdapter = !!getRepositoryDataSource(owner, repo);
+  const [sourceSelection, setSourceSelection] = useState<{
+    key: string;
+    mode: CuratedRepoSourceMode;
+  } | null>(null);
+  const sourceReady = usesLocalAdapter || !sourceRevision || sourceSelection?.key === sourceKey;
+  const fileSourceMode = usesLocalAdapter
+    ? 'local-filesystem'
+    : sourceSelection?.key === sourceKey
+      ? sourceSelection.mode
+      : initialSourceMode;
   const [savedWorkspaceTheme, setWorkspaceTheme] = useState<WorkspaceTheme>(() => {
     try {
       if (typeof window === 'undefined') return 'dark';
@@ -217,7 +217,7 @@ export default function RepositoryExplorerClient({
     try {
       if (typeof window === 'undefined') return 'guide';
       const saved = localStorage.getItem(RIGHT_PANEL_STORAGE_KEY);
-      if (saved === 'guide' || saved === 'exploration') return saved;
+      if (saved === 'guide') return saved;
       if (saved === 'closed') return null;
       return localStorage.getItem(GUIDE_SIDEBAR_OPEN_STORAGE_KEY) === 'false' ? null : 'guide';
     } catch {
@@ -226,7 +226,6 @@ export default function RepositoryExplorerClient({
   });
   // Keep the server and hydration pass consistent, then restore the selected panel.
   const rightPanel = hasHydrated ? savedRightPanel : 'guide';
-  const isRightSidebarOpen = rightPanel !== null;
   const isGuideSidebarOpen = rightPanel === 'guide';
   const [savedLeftPaneWidth, setLeftPaneWidth] = useState(() => {
     try {
@@ -436,8 +435,6 @@ export default function RepositoryExplorerClient({
   const repoLabel = `${owner}/${repo}`;
   const repoAccent = getCuratedRepoAccent(owner, repo);
   const statusBranch = currentBranch || projectConfig?.defaultRevision || requestedBranch || 'main';
-  const showDevSourceMode = isLocalFilesystemCorpusAvailable();
-  const isR2SourceConfigured = hasConfiguredR2BucketBaseUrl();
 
   // ── Chapter graph state ─────────────────────────────────────────────────────
   const [activeChapterId, setActiveChapterId] = useState<string | null>(
@@ -490,16 +487,6 @@ export default function RepositoryExplorerClient({
     }
   }, [activeChapterId, activeChapterStorageKey, hasHydrated]);
 
-  const handleSourceModeChange = useCallback((sourceMode: CuratedRepoSourceMode) => {
-    const normalizedSourceMode = normalizeCuratedRepoSourceMode(sourceMode);
-    setFileSourceMode(normalizedSourceMode);
-    try {
-      localStorage.setItem(CORPUS_SOURCE_MODE_STORAGE_KEY, normalizedSourceMode);
-    } catch {
-      // Ignore storage failures.
-    }
-  }, []);
-
   useEffect(() => {
     if (!hasHydrated) return;
     try {
@@ -510,16 +497,15 @@ export default function RepositoryExplorerClient({
   }, [hasHydrated, savedRightPanel]);
 
   useEffect(() => {
+    if (usesLocalAdapter || !sourceRevision) return;
     let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setFileSourceMode(getStoredCuratedRepoSourceMode());
-      }
+    void resolveCuratedRepoSourceMode(owner, repo, sourceRevision).then((mode) => {
+      if (!cancelled) setSourceSelection({ key: sourceKey, mode });
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [owner, repo, sourceRevision, sourceKey, usesLocalAdapter]);
 
   useEffect(() => {
     if (!hasHydrated) return;
@@ -808,32 +794,36 @@ export default function RepositoryExplorerClient({
               zIndex: 1,
             }}
           >
-            <RepositoryWorkspaceExplorer
-              key={`${owner}/${repo}@${requestedBranch ?? 'default'}:${fileSourceMode}`}
-              owner={owner}
-              repo={repo}
-              branch={requestedBranch}
-              initialFile={initialFile ?? urlInitialFile}
-              hideGuidePanel
-              leftPaneWidth={leftPaneWidth}
-              onSelectedFileChange={setGuideLocation}
-              onReadmeSelect={readmeInGuide ? handleReadmeSelect : undefined}
-              layoutMode={
-                mode === 'search'
-                  ? 'search'
-                  : mode === 'entities' || mode === null
-                    ? 'viewer'
-                    : mode === 'semantic'
-                      ? 'semantic'
-                      : 'editor'
-              }
-              sourceMode={fileSourceMode}
-              workspaceTheme={workspaceTheme}
-              workspaceSearchQuery={sidebarSearchQuery}
-              onWorkspaceSearchQueryChange={setSidebarSearchQuery}
-              onActivateFileSearch={activateFileSearch}
-              mobileExplorerRequest={mobileExplorerRequest}
-            />
+            {sourceReady ? (
+              <RepositoryWorkspaceExplorer
+                key={`${owner}/${repo}@${requestedBranch ?? 'default'}:${fileSourceMode}`}
+                owner={owner}
+                repo={repo}
+                branch={requestedBranch}
+                initialFile={initialFile ?? urlInitialFile}
+                hideGuidePanel
+                leftPaneWidth={leftPaneWidth}
+                onSelectedFileChange={setGuideLocation}
+                onReadmeSelect={readmeInGuide ? handleReadmeSelect : undefined}
+                layoutMode={
+                  mode === 'search'
+                    ? 'search'
+                    : mode === 'entities' || mode === null
+                      ? 'viewer'
+                      : mode === 'semantic'
+                        ? 'semantic'
+                        : 'editor'
+                }
+                sourceMode={fileSourceMode}
+                workspaceTheme={workspaceTheme}
+                workspaceSearchQuery={sidebarSearchQuery}
+                onWorkspaceSearchQueryChange={setSidebarSearchQuery}
+                onActivateFileSearch={activateFileSearch}
+                mobileExplorerRequest={mobileExplorerRequest}
+              />
+            ) : (
+              <div role="status">Loading repository…</div>
+            )}
           </div>
 
           {/* Entities context — kept mounted to preserve indexed graph queries */}
@@ -853,7 +843,7 @@ export default function RepositoryExplorerClient({
               background: 'var(--vscode-bg-secondary)',
             }}
           >
-            {(mode === 'entities' || entitiesMounted) && (
+            {sourceReady && (mode === 'entities' || entitiesMounted) && (
               <EntityView
                 owner={owner}
                 repo={repo}
@@ -873,16 +863,12 @@ export default function RepositoryExplorerClient({
         </div>
 
         {/* ── Right sidebar resize handle ── */}
-        {isRightSidebarOpen && (
+        {isGuideSidebarOpen && (
           <div
             className="repository-guide-resizer"
             role="separator"
             aria-orientation="vertical"
-            aria-label={
-              rightPanel === 'exploration'
-                ? 'Resize exploration graph sidebar'
-                : 'Resize guide sidebar'
-            }
+            aria-label="Resize guide sidebar"
             aria-valuemin={GUIDE_MIN_WIDTH}
             aria-valuemax={GUIDE_MAX_WIDTH}
             aria-valuenow={guideWidth}
@@ -920,7 +906,7 @@ export default function RepositoryExplorerClient({
             minWidth: GUIDE_MIN_WIDTH,
             maxWidth: `min(${GUIDE_MAX_WIDTH}px, calc(100vw - 48px))`,
             height: '100%',
-            display: isRightSidebarOpen ? 'flex' : 'none',
+            display: isGuideSidebarOpen ? 'flex' : 'none',
             flexDirection: 'column',
             overflow: 'hidden',
             flexShrink: 0,
@@ -928,12 +914,7 @@ export default function RepositoryExplorerClient({
             transition: 'width 0.18s ease',
           }}
         >
-          <RepositoryRightPanel
-            onClose={() => setRightPanel(null)}
-            closeLabel={
-              rightPanel === 'exploration' ? 'Hide exploration graph sidebar' : 'Hide guide sidebar'
-            }
-          >
+          <RepositoryRightPanel onClose={() => setRightPanel(null)}>
             <div
               id="repository-guide-panel"
               className="repository-guide-sidebar"
@@ -952,14 +933,6 @@ export default function RepositoryExplorerClient({
                 onActiveChapterChange={setActiveChapterId}
               />
             </div>
-            <RepositoryHistory
-              expanded={rightPanel === 'exploration'}
-              owner={owner}
-              repo={repo}
-              file={guideLocation}
-              targetFile={effectiveDirectTarget?.filePath}
-              branch={identifier === `${owner}~${repo}` ? statusBranch : requestedBranch || ''}
-            />
           </RepositoryRightPanel>
         </div>
         <RightPanelRail
@@ -970,25 +943,14 @@ export default function RepositoryExplorerClient({
               controls: 'repository-guide-panel',
               icon: <ExplorerIcon kind="book" size={20} />,
             },
-            {
-              id: 'exploration',
-              label: 'Exploration Graph',
-              controls: 'repository-exploration-panel',
-              icon: <ExplorerIcon kind="graph" size={20} />,
-            },
           ]}
           activePanel={rightPanel}
-          onSelect={(id) =>
-            setRightPanel((current) => (current === id ? null : (id as RightPanel)))
-          }
+          onSelect={() => setRightPanel((current) => (current === 'guide' ? null : 'guide'))}
         />
       </div>
       <StatusBar
         repoLabel={repoLabel}
         branch={statusBranch}
-        sourceMode={showDevSourceMode ? fileSourceMode : undefined}
-        canUseR2Source={isR2SourceConfigured}
-        onSourceModeChange={showDevSourceMode ? handleSourceModeChange : undefined}
         workspaceTheme={workspaceTheme}
         onWorkspaceThemeChange={setWorkspaceTheme}
       />

@@ -1,16 +1,52 @@
 #!/usr/bin/env node
-
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { build } from 'esbuild';
 import { CORPUS_REPOS_DIR, PUBLIC_REPOS_DIR } from './static-asset-paths';
 
-const SQLITE_WASM_SOURCE_DIR = path.join(process.cwd(), 'node_modules', 'sql.js', 'dist');
-const SQLITE_WASM_TARGET_DIR = path.join(process.cwd(), 'public', 'sqljs');
-const SQLITE_RUNTIME_FILES = ['sql-wasm-browser.wasm', 'sql-wasm.wasm'];
+const root = fileURLToPath(new URL('../', import.meta.url));
+const require = createRequire(import.meta.url);
+const workers = [
+  'editor/editor.worker.js',
+  'language/json/json.worker.js',
+  'language/css/css.worker.js',
+  'language/html/html.worker.js',
+  'language/typescript/ts.worker.js',
+];
 
-type PrepareMode = 'dev' | 'shell' | 'sqljs';
+/** Prepare the same browser runtimes for the website and packaged CLI. */
+export async function prepareBrowserAssets(destination: string): Promise<void> {
+  const monaco = path.join(root, 'node_modules/monaco-editor/esm/vs');
+  const monacoOutput = path.join(destination, 'monaco-editor/vs');
+  fs.rmSync(monacoOutput, { recursive: true, force: true });
+  await build({
+    entryPoints: workers.map((file) => path.join(monaco, file)),
+    outbase: monaco,
+    outdir: monacoOutput,
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2022',
+    minify: true,
+  });
+  await build({
+    entryPoints: [path.join(root, 'packages/engine/src/worker.ts')],
+    outfile: path.join(destination, 'engine/worker.js'),
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2022',
+    minify: true,
+  });
+  fs.mkdirSync(path.join(destination, 'sqljs'), { recursive: true });
+  for (const file of ['sql-wasm-browser.wasm', 'sql-wasm.wasm'])
+    fs.copyFileSync(require.resolve(`sql.js/dist/${file}`), path.join(destination, 'sqljs', file));
+  console.log(`Prepared browser assets in ${destination}`);
+}
+
+type PrepareMode = 'dev' | 'shell';
 
 function formatTarget(targetPath: string): string {
   return path.relative(process.cwd(), targetPath) || '.';
@@ -50,55 +86,8 @@ function ensurePublicSymlink(sourceDir: string, targetDir: string): void {
 }
 
 function removePublicCorpusTarget(targetDir: string): void {
-  if (!fs.existsSync(targetDir)) {
-    return;
-  }
-
   fs.rmSync(targetDir, { recursive: true, force: true });
   console.log(`Removed ${formatTarget(targetDir)}`);
-}
-
-function filesMatch(sourcePath: string, targetPath: string): boolean {
-  if (!fs.existsSync(targetPath)) {
-    return false;
-  }
-
-  const sourceStat = fs.statSync(sourcePath);
-  const targetStat = fs.statSync(targetPath);
-  if (sourceStat.size !== targetStat.size) {
-    return false;
-  }
-
-  return fs.readFileSync(sourcePath).equals(fs.readFileSync(targetPath));
-}
-
-function prepareSqlJsRuntime(): void {
-  let availableRuntimeFiles = 0;
-
-  for (const fileName of SQLITE_RUNTIME_FILES) {
-    const sourcePath = path.join(SQLITE_WASM_SOURCE_DIR, fileName);
-    const targetPath = path.join(SQLITE_WASM_TARGET_DIR, fileName);
-
-    if (!fs.existsSync(sourcePath)) {
-      console.warn(`sql.js runtime not found at ${sourcePath}; skipping`);
-      continue;
-    }
-
-    availableRuntimeFiles++;
-    fs.mkdirSync(SQLITE_WASM_TARGET_DIR, { recursive: true });
-
-    if (filesMatch(sourcePath, targetPath)) {
-      console.log(`Current ${formatTarget(targetPath)}`);
-      continue;
-    }
-
-    fs.copyFileSync(sourcePath, targetPath);
-    console.log(`Copied ${formatTarget(targetPath)}`);
-  }
-
-  if (availableRuntimeFiles === 0) {
-    console.warn('sql.js runtime not found; skipping wasm preparation');
-  }
 }
 
 function parseModes(argv: string[]): Set<PrepareMode> {
@@ -109,21 +98,19 @@ function parseModes(argv: string[]): Set<PrepareMode> {
       modes.add('dev');
     } else if (arg === '--shell') {
       modes.add('shell');
-    } else if (arg === '--sqljs') {
-      modes.add('sqljs');
     } else {
       throw new Error(`Unknown option: ${arg}`);
     }
   }
 
   if (modes.size === 0) {
-    modes.add('sqljs');
+    modes.add('shell');
   }
 
   return modes;
 }
 
-export function preparePublicAssets(argv: string[] = process.argv.slice(2)): void {
+export async function preparePublicAssets(argv: string[] = process.argv.slice(2)): Promise<void> {
   const modes = parseModes(argv);
 
   if (modes.has('dev')) {
@@ -132,16 +119,14 @@ export function preparePublicAssets(argv: string[] = process.argv.slice(2)): voi
 
   if (modes.has('shell')) {
     removePublicCorpusTarget(PUBLIC_REPOS_DIR);
-    prepareSqlJsRuntime();
-  } else if (modes.has('sqljs')) {
-    prepareSqlJsRuntime();
   }
+  await prepareBrowserAssets(path.resolve('public'));
 }
 
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
 if (isMain) {
   try {
-    preparePublicAssets();
+    await preparePublicAssets();
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

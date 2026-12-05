@@ -6,6 +6,41 @@ import path from 'node:path';
 import { scanArtifacts, selectUploads } from '../scripts/deploy-inventory';
 import { createHash } from 'node:crypto';
 
+test('inventory excludes macOS metadata', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deploy-staging-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const source = path.join(root, 'repo');
+  await fs.mkdir(path.join(source, 'engine/packs'), { recursive: true });
+  await fs.writeFile(path.join(source, 'engine/packs/complete'), 'published');
+  for (const name of ['._metadata', '.DS_Store']) {
+    await fs.mkdir(path.join(source, name));
+    await fs.writeFile(path.join(source, name, 'incomplete'), 'not published');
+  }
+  const result = await scanArtifacts(source, path.join(root, 'cache.json'));
+  assert.deepEqual(Object.keys(result.files), ['engine/packs/complete']);
+});
+
+test('inventory excludes unfinished Android checkouts while retaining published source files', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deploy-android-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const source = path.join(root, 'repo');
+  const published = 'android/snapshots/published/projects/core/tree/.work-source';
+  for (const file of [
+    'android/.work-abandoned/.repo/config',
+    'android/workspace.json',
+    published,
+  ]) {
+    await fs.mkdir(path.dirname(path.join(source, file)), { recursive: true });
+    await fs.writeFile(path.join(source, file), 'content');
+  }
+  const result = await scanArtifacts(source, path.join(root, 'cache.json'));
+  assert.deepEqual(Object.keys(result.files).sort(), [published, 'android/workspace.json']);
+  assert.equal(
+    await fs.readFile(path.join(source, 'android/.work-abandoned/.repo/config'), 'utf8'),
+    'content'
+  );
+});
+
 test('inventory follows symlinks, detects target changes, and rejects directory cycles', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deploy-inventory-test-'));
   try {

@@ -13,7 +13,7 @@ import {
 interface RepoMarkdownRendererOptions {
   baseFilePath?: string;
   linkRepoReferences?: boolean;
-  allowMermaid?: boolean;
+  allowDiagrams?: boolean;
   escapeHtmlBlocks?: boolean;
 }
 
@@ -27,8 +27,8 @@ export function createRepoMarkdownRenderer(options: RepoMarkdownRendererOptions 
 
   renderer.code = ({ text, lang }: Tokens.Code) => {
     const language = lang?.match(/^\S+/)?.[0].toLowerCase();
-    if (options.allowMermaid && language === 'mermaid') {
-      return `<div class="mermaid" data-mermaid-diagram>${escapeHtml(text)}</div>`;
+    if (options.allowDiagrams && language === 'mermaid') {
+      return `<div class="markdown-diagram" data-diagram>${escapeHtml(text)}</div>`;
     }
 
     return renderHighlightedCodeBlock(text, language);

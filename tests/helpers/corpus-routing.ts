@@ -118,11 +118,3 @@ export async function routeCorpusRepository({
 
   return requests;
 }
-
-export function expectBothCorpusSourcesWereHit(requests: RoutedCorpusRequests): void {
-  if (requests.local.length === 0 || requests.r2.length === 0) {
-    throw new Error(
-      `Expected both local and R2 corpus requests, got local=${requests.local.length}, r2=${requests.r2.length}`
-    );
-  }
-}

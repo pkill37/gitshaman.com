@@ -3,6 +3,11 @@
   "version": "0.2.0",
   "description": "Local repository analysis and the GitShaman source workspace",
   "type": "module",
+  "os": [
+    "darwin",
+    "linux",
+    "freebsd"
+  ],
   "bin": {
     "gitshaman": "dist/cli.js"
   },

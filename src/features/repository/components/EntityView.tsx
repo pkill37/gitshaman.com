@@ -1,20 +1,13 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import SidebarSearchHeader from './SidebarSearchHeader';
 import { getStructuralSearch } from '@/lib/structural-search';
 import { getCodeIndexFromStatic, type CuratedRepoSourceMode } from '@/lib/repo-static';
 import { getRepositoryDataSource } from '@/lib/repository-data-source';
 import { getProjectConfig } from '@/lib/project-guides';
-import {
-  ENTITY_HEIGHT,
-  ENTITY_WIDTH,
-  graphFromLegacyIndex,
-  graphFromResponse,
-  layoutEntityGraph,
-  type EntityGraph,
-} from '@/lib/entity-graph';
-import './entity-graph.css';
+import { graphFromLegacyIndex, graphFromResponse, type EntityGraph } from '@/lib/entity-graph';
+import './entity-list.css';
 
 interface EntityViewProps {
   owner: string;
@@ -49,13 +42,8 @@ export function EntityView({
     getProjectConfig(owner, repo)?.defaultRevision ||
     'main';
   const context = `${owner}/${repo}@${branch}:${sourceMode}`;
-  const [focus, setFocus] = useState<{ context: string; query: string; id: string } | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const viewport = useRef<HTMLDivElement>(null);
-  const marker = useId().replace(/:/g, '');
-  const focused = focus?.context === context && focus.query === searchQuery ? focus.id : null;
-  const request = focused || searchQuery.trim() || '*';
+  const list = useRef<HTMLUListElement>(null);
+  const request = searchQuery.trim() || '*';
   const key = `${context}:${request}`;
   const cache = useRef(new Map<string, EntityGraph>());
   const [state, setState] = useState<{
@@ -67,8 +55,13 @@ export function EntityView({
   const data = state.key === key ? state.data : EMPTY;
   const loading = state.key !== key || state.loading;
   const error = state.key === key ? state.error : null;
-  const selected = data.nodes.find((node) => node.id === selectedId);
-  const layout = useMemo(() => layoutEntityGraph(data), [data]);
+  const entities = useMemo(
+    () =>
+      [...data.nodes].sort(
+        (a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path) || a.line - b.line
+      ),
+    [data.nodes]
+  );
   useEffect(() => {
     if (!isActive) return;
     const controller = new AbortController();
@@ -86,7 +79,10 @@ export function EntityView({
           let graph: EntityGraph;
           if (source)
             graph = graphFromResponse(
-              await source.query({ query: request, mode: 'entities', limit: 80 }, controller.signal)
+              await source.query(
+                { query: request, mode: 'entities', entityFilter: 'records', limit: 80 },
+                controller.signal
+              )
             );
           else {
             const index = await getCodeIndexFromStatic(owner, repo, branch, { sourceMode });
@@ -107,224 +103,84 @@ export function EntityView({
               key,
               data: EMPTY,
               loading: false,
-              error: error instanceof Error ? error.message : 'Failed to load entity graph',
+              error: error instanceof Error ? error.message : 'Failed to load entities',
             });
         });
       },
-      searchQuery.trim() && !focused ? 200 : 0
+      searchQuery.trim() ? 200 : 0
     );
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [owner, repo, branch, sourceMode, key, request, isActive, searchQuery, focused]);
+  }, [owner, repo, branch, sourceMode, key, request, isActive, searchQuery]);
   useEffect(() => {
-    viewport.current?.scrollTo(0, 0);
+    list.current?.scrollTo(0, 0);
   }, [data]);
-  const fit = () => {
-    if (viewport.current)
-      setZoom(Math.max(0.2, Math.min(1, (viewport.current.clientWidth - 16) / layout.width)));
-  };
   return (
-    <section className="entity-view" aria-label="Entity relationships">
+    <section className="entity-view" aria-label="Entities">
+      <div className="entity-list-heading">
+        <h2>Entities</h2>
+        <span className="entity-list-count" role="status" aria-label="Entity count">
+          {loading
+            ? 'Loading…'
+            : error
+              ? 'Unavailable'
+              : `${data.nodes.length}${!data.complete ? '+' : ''}`}
+        </span>
+      </div>
       <SidebarSearchHeader
-        titleLabel="Entities"
         query={searchQuery}
-        onQueryChange={(query) => {
-          setFocus(null);
-          setSelectedId(null);
-          onSearchQueryChange?.(query);
-        }}
-        placeholder="Search symbols or paths…"
+        onQueryChange={(query) => onSearchQueryChange?.(query)}
+        placeholder="Filter structs, classes, paths…"
         ariaLabel="Search entities"
-        statusVisible={loading}
-        statusLoading={loading}
-        statusReady={!loading && !error}
-        statusError={!!error}
-        statusLabel={loading ? 'Loading entity graph' : 'Entity graph ready'}
       />
-      <div className="entity-graph-toolbar" role="toolbar" aria-label="Entity graph controls">
-        <button
-          type="button"
-          aria-label="Zoom out entity graph"
-          onClick={() => setZoom((z) => Math.max(0.2, z - 0.15))}
-        >
-          −
-        </button>
-        <button
-          type="button"
-          aria-label="Zoom in entity graph"
-          onClick={() => setZoom((z) => Math.min(2, z + 0.15))}
-        >
-          +
-        </button>
-        <button type="button" onClick={fit}>
-          Fit graph
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setFocus(null);
-            setSelectedId(null);
-            onSearchQueryChange?.('');
-            setZoom(1);
-          }}
-        >
-          Overview
-        </button>
-      </div>
-      <div className="entity-graph-summary" role="status" aria-label="Entity graph status">
-        {loading
-          ? 'Loading indexed symbols…'
-          : error
-            ? 'Entity graph unavailable'
-            : `${data.nodes.length}${data.relationshipsAvailable && data.total > data.nodes.length ? ` of ${data.total}` : ''} entities · ${data.edges.length} relationships${!data.complete ? ' · limited view' : ''}`}
-      </div>
-      {!loading && !error && !data.relationshipsAvailable && (
-        <p className="entity-graph-notice">
-          This index contains symbols without confirmed symbol relationships. Rebuild the repository
-          index to load connections.
+      {error ? (
+        <p className="entity-list-message" role="alert">
+          {error}
         </p>
-      )}
-      <div
-        className="entity-graph-viewport"
-        ref={viewport}
-        aria-busy={loading}
-        tabIndex={0}
-        aria-label="Pan entity graph"
-      >
-        {error ? (
-          <p className="entity-graph-empty" role="alert">
-            {error}
-          </p>
-        ) : loading ? (
-          <p className="entity-graph-empty">Loading entity graph…</p>
-        ) : !data.nodes.length ? (
-          <p className="entity-graph-empty">No indexed entities match this query.</p>
-        ) : (
-          <div style={{ width: layout.width * zoom, height: layout.height * zoom }}>
-            <div
-              className="entity-graph-canvas"
-              style={{ width: layout.width, height: layout.height, transform: `scale(${zoom})` }}
-            >
-              <svg
-                width={layout.width}
-                height={layout.height}
-                role="img"
-                aria-label="Entity relationship graph"
-              >
-                <defs>
-                  <marker
-                    id={marker}
-                    markerWidth="10"
-                    markerHeight="8"
-                    refX="9"
-                    refY="4"
-                    orient="auto"
-                  >
-                    <path d="M0,0 L10,4 L0,8 Z" />
-                  </marker>
-                </defs>
-                {layout.edges.map((edge) => (
-                  <path
-                    key={edge.id}
-                    className="entity-graph-edge"
-                    data-source={edge.source}
-                    data-target={edge.target}
-                    d={edge.points
-                      .map((point, index) => `${index ? 'L' : 'M'}${point.x},${point.y}`)
-                      .join(' ')}
-                    markerEnd={`url(#${marker})`}
-                  >
-                    <title>{`${data.nodes.find((node) => node.id === edge.source)?.name} calls ${data.nodes.find((node) => node.id === edge.target)?.name}\n${edge.sites.map((site) => `${site.path}:${site.line} · ${site.evidence}`).join('\n')}`}</title>
-                  </path>
-                ))}
-              </svg>
-              {layout.nodes.map((node) => (
-                <button
-                  type="button"
-                  key={node.id}
-                  className="entity-graph-node"
-                  data-entity-id={node.id}
-                  data-kind={node.kind}
-                  aria-pressed={node.id === selectedId}
-                  aria-label={`${node.name}, ${node.kind}, ${node.path}:${node.line}`}
-                  title={`${node.signature}\n${node.path}:${node.line}`}
-                  onClick={() => setSelectedId(node.id)}
-                  onDoubleClick={() => onOpenFile(node.path, node.name, node.line)}
-                  style={{ left: node.x, top: node.y, width: ENTITY_WIDTH, height: ENTITY_HEIGHT }}
-                >
-                  <span className="entity-graph-node-kind">{node.kind}</span>
-                  <strong>{node.name}</strong>
-                  <small>
-                    {node.path}:{node.line}
-                  </small>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-      {selected && (
-        <aside className="entity-graph-inspector" aria-label="Selected entity">
-          <button
-            type="button"
-            aria-label="Close entity details"
-            onClick={() => setSelectedId(null)}
-          >
-            Close details
-          </button>
-          <strong>{selected.name}</strong>
-          <code>{selected.signature}</code>
-          <span>
-            {selected.path}:{selected.line}
-          </span>
-          <div>
-            <button
-              type="button"
-              onClick={() => onOpenFile(selected.path, selected.name, selected.line)}
-            >
-              Open source
-            </button>
-            {data.relationshipsAvailable && (
+      ) : loading ? (
+        <p className="entity-list-message" role="status">
+          Loading entities…
+        </p>
+      ) : !entities.length ? (
+        <p className="entity-list-message">No structs or classes match this query.</p>
+      ) : (
+        <ul className="entity-list" aria-label="Entity definitions" ref={list}>
+          {entities.map((entity) => (
+            <li key={entity.id}>
               <button
                 type="button"
-                onClick={() => setFocus({ context, query: searchQuery, id: selected.id })}
+                className="entity-list-row"
+                data-entity-id={entity.id}
+                data-kind={entity.kind}
+                aria-label={`${entity.name}, ${entity.kind}, ${entity.path}:${entity.line}`}
+                title={`${entity.signature}\n${entity.path}:${entity.line}\nOpen source`}
+                onClick={() => onOpenFile(entity.path, entity.name, entity.line)}
               >
-                Explore connections
+                <span className="entity-list-kind" aria-hidden="true">
+                  {entity.kind === 'struct' ? 'S' : 'C'}
+                </span>
+                <span className="entity-list-description">
+                  <span className="entity-list-name">{entity.name}</span>
+                  <span className="entity-list-location">
+                    <span>{entity.path}</span>
+                    <span>:{entity.line}</span>
+                  </span>
+                </span>
+                <span className="entity-list-open" aria-hidden="true">
+                  ↗
+                </span>
               </button>
-            )}
-          </div>
-          <ul aria-label="Selected entity relationships">
-            {data.edges
-              .filter((edge) => edge.source === selected.id || edge.target === selected.id)
-              .map((edge) => (
-                <li key={edge.id}>
-                  {edge.source === selected.id ? 'Calls ' : 'Called by '}
-                  {
-                    data.nodes.find(
-                      (node) =>
-                        node.id === (edge.source === selected.id ? edge.target : edge.source)
-                    )?.name
-                  }
-                  {edge.sites.map((site) => (
-                    <button
-                      key={`${site.path}:${site.line}`}
-                      type="button"
-                      title={site.evidence}
-                      onClick={() => onOpenFile(site.path, undefined, site.line)}
-                    >
-                      Call site · {site.path}:{site.line}
-                    </button>
-                  ))}
-                </li>
-              ))}
-          </ul>
-        </aside>
+            </li>
+          ))}
+        </ul>
       )}
-      {!loading && !error && data.nodes.length > 0 && (
-        <p className="entity-graph-notice">
-          Arrows show confirmed calls. Select a node to inspect evidence or open its source.
+      {!loading && !error && !data.complete && (
+        <p className="entity-list-limit">
+          Showing {entities.length}
+          {data.relationshipsAvailable && data.total > entities.length ? ` of ${data.total}` : '+'}.
+          Refine your search to see more.
         </p>
       )}
     </section>

@@ -1,7 +1,9 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+._*
 
 # dependencies
 /packages/cli/dist/
+/packages/webextension/dist/
 /node_modules
 /.pnp
 .pnp.js
@@ -60,8 +62,12 @@ api/.wrangler/
 api/.dev.vars
 
 # Native engine build products
-/target/
 /packages/engine/dist/
+**/._*
 
 /public/engine/
 .gitshaman/
+
+/indexer/build/
+/indexer/build-sanitize/
+/indexer/tests/__pycache__/

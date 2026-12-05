@@ -10,8 +10,6 @@ export function parseCommandLine(args: string[]) {
       json: { type: 'boolean' },
       repo: { type: 'string' },
       committed: { type: 'boolean' },
-      'no-embed': { type: 'boolean' },
-      'with-embeddings': { type: 'boolean' },
       watch: { type: 'boolean' },
       mode: { type: 'string' },
       anchors: { type: 'string' },
@@ -20,12 +18,6 @@ export function parseCommandLine(args: string[]) {
       force: { type: 'boolean' },
       port: { type: 'string' },
       'no-open': { type: 'boolean' },
-      'dry-run': { type: 'boolean' },
-      source: { type: 'string' },
-      name: { type: 'string' },
-      description: { type: 'string' },
-      slug: { type: 'string' },
-      guide: { type: 'string' },
     },
   });
   if (values.help || !positionals.length) {
@@ -37,40 +29,28 @@ export function parseCommandLine(args: string[]) {
     'analyze',
     'viz',
     'parser',
-    'embed',
     'version',
     'verify',
     'checksum',
-    'share',
     'query',
-    'mcp',
   ]);
   if (!commands.has(command)) throw new Error(`Unknown command: ${command}. Run gitshaman --help.`);
   if (extra.length || (target && !['parser', 'query'].includes(command)))
     throw new Error(`Unexpected argument for ${command}.`);
   const flags: Record<string, string[]> = {
-    analyze: ['committed', 'no-embed', 'with-embeddings', 'force', 'watch'],
+    analyze: ['committed', 'force', 'watch'],
     viz: ['port', 'no-open'],
     query: ['mode', 'anchors', 'max-tokens', 'scope'],
-    share: ['dry-run', 'source', 'name', 'description', 'slug', 'guide', 'no-open'],
   };
   for (const flag of Object.keys(values))
     if (!['repo', 'json', 'help'].includes(flag) && !flags[command]?.includes(flag))
       throw new Error(`--${flag} is not supported by ${command}.`);
-  if (values['no-embed'] && values['with-embeddings'])
-    throw new Error('--no-embed and --with-embeddings cannot be combined.');
   if (command === 'query' && !target?.trim()) throw new Error('query requires a search string.');
   if (
     values.mode &&
-    ![
-      'structural',
-      'hybrid',
-      'entities',
-      'definition',
-      'references',
-      'callers',
-      'callees',
-    ].includes(values.mode)
+    !['structural', 'entities', 'definition', 'references', 'callers', 'callees'].includes(
+      values.mode
+    )
   )
     throw new Error('Unknown query mode.');
   if (

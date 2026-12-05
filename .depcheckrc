@@ -1,8 +1,0 @@
-{
-  "ignores": [
-    "raw-loader",
-    "@types/node",
-    "@types/react-dom",
-    "serve"
-  ]
-}

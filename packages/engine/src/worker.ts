@@ -7,11 +7,10 @@ self.onmessage = (
     id: number;
     cancel?: boolean;
     base: string;
-    wasmUrl: string;
     request: EngineQuery;
   }>
 ) => {
-  const { id, base, wasmUrl, request, cancel } = event.data;
+  const { id, base, request, cancel } = event.data;
   if (cancel) {
     active.get(id)?.abort();
     return;
@@ -22,7 +21,7 @@ self.onmessage = (
     let engine = engines.get(base);
     if (!engine) {
       if (engines.size >= 2) engines.clear();
-      engine = createHttpEngine(base, wasmUrl);
+      engine = createHttpEngine(base);
       engines.set(base, engine);
       void engine.catch(() => engines.delete(base));
     }

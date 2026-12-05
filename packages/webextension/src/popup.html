@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gitshaman Source Companion</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="popup.js"></script>
+  </head>
+  <body class="popup">
+    <header>
+      <span class="brand">Gitshaman</span>
+      <h1>Follow the source.</h1>
+    </header>
+    <p>Explore a public GitHub repository, directory, or file in Gitshaman.</p>
+    <form id="open-form">
+      <label for="repository">GitHub URL</label>
+      <input id="repository" type="url" placeholder="https://github.com/owner/repo" required />
+      <button type="submit">Open in Gitshaman ↗</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <footer>
+      On any website, open Developer Tools → <strong>Gitshaman</strong> to inspect loaded source,
+      find repository links, and search code.
+    </footer>
+  </body>
+</html>

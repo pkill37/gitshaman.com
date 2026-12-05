@@ -44,7 +44,14 @@ test('workspace builds reject a different Android baseline before checkout', asy
       buildAndroidWorkspace(config, {
         corpusRoot: temporary,
         lockRoot: temporary,
-        checkout: async () => assert.fail('must reject before downloading projects'),
+        runRepo: async (args) => {
+          assert.notEqual(args[0], 'sync', 'must reject before repo sync');
+          if (args[0] === 'manifest')
+            fs.writeFileSync(
+              args[args.indexOf('-o') + 1],
+              fs.readFileSync(path.join(root, 'default.xml'))
+            );
+        },
       }),
       /Android baseline mismatch/
     );

@@ -1,0 +1,128 @@
+.entity-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  color: var(--vscode-text-primary);
+  background: var(--vscode-bg-secondary);
+  font-family: var(--font-mono, monospace);
+}
+.entity-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 0;
+  flex-shrink: 0;
+}
+.entity-list-heading h2 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--vscode-text-secondary);
+}
+.entity-list-count {
+  color: var(--vscode-text-secondary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.entity-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 3px 0;
+  list-style: none;
+  border-top: 1px solid var(--vscode-border);
+}
+.entity-list-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 5px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.entity-list-row:hover,
+.entity-list-row:focus-visible {
+  background: var(--vscode-bg-hover, var(--vscode-bg-primary));
+}
+.entity-list-row:focus-visible {
+  outline: 1px solid var(--vscode-text-accent);
+  outline-offset: -1px;
+}
+.entity-list-kind {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--vscode-symbol-struct, #319e83);
+  font-size: 10px;
+  font-weight: 600;
+}
+.entity-list-row[data-kind='class'] .entity-list-kind {
+  color: var(--vscode-symbol-class, #7a8cd4);
+}
+.entity-list-description {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.entity-list-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+}
+.entity-list-location {
+  display: flex;
+  color: var(--vscode-text-secondary);
+  font-size: 10px;
+  line-height: 13px;
+}
+.entity-list-location > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.entity-list-location > :last-child {
+  flex-shrink: 0;
+}
+.entity-list-open {
+  color: var(--vscode-text-secondary);
+  font-size: 13px;
+  opacity: 0;
+}
+.entity-list-row:hover .entity-list-open,
+.entity-list-row:focus-visible .entity-list-open {
+  opacity: 1;
+}
+.entity-list-message,
+.entity-list-limit {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--vscode-text-secondary);
+  overflow-wrap: anywhere;
+}
+.entity-list-limit {
+  flex-shrink: 0;
+  border-top: 1px solid var(--vscode-border);
+}

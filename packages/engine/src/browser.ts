@@ -6,10 +6,7 @@ export class BrowserEngine {
     number,
     { resolve: (value: EngineResponse) => void; reject: (error: Error) => void }
   >();
-  constructor(
-    private base: string,
-    private wasmUrl = '/engine/engine.wasm'
-  ) {}
+  constructor(private base: string) {}
   private runtime() {
     if (this.worker) return this.worker;
     const worker = new Worker('/engine/worker.js', { type: 'module' });
@@ -44,7 +41,7 @@ export class BrowserEngine {
     try {
       return await new Promise<EngineResponse>((resolve, reject) => {
         this.pending.set(id, { resolve, reject });
-        worker.postMessage({ id, base: this.base, wasmUrl: this.wasmUrl, request });
+        worker.postMessage({ id, base: this.base, request });
       });
     } finally {
       signal?.removeEventListener('abort', abort);

@@ -170,62 +170,6 @@ function LandingPage() {
               </div>
             </HeroInputSection>
           </section>
-
-          <section aria-labelledby="how-gitshaman-works" className="mx-auto mb-14 max-w-5xl">
-            <h2
-              id="how-gitshaman-works"
-              className="mb-6 text-center text-xl font-semibold text-[#f8f3e7]"
-            >
-              From source trees to navigable evidence
-            </h2>
-            <div className="grid gap-4 text-sm leading-6 text-gray-300 md:grid-cols-3">
-              <article className="shaman-explainer-card rounded-xl p-5">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/features/vscode-lsp.svg"
-                  alt="VS Code editor connected to LSP diagnostics and symbols"
-                  loading="lazy"
-                  decoding="async"
-                  className="shaman-feature-image mb-4 w-full rounded-lg"
-                />
-                <h3 className="mb-2 font-semibold text-[#efc66f]">VS Code Editor + LSP</h3>
-                <p>
-                  Explore repositories in a familiar editor shell with language-aware navigation,
-                  diagnostics, symbols, and reference paths.
-                </p>
-              </article>
-              <article className="shaman-explainer-card rounded-xl p-5">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/features/code-indexing.svg"
-                  alt="Repository files flowing into a searchable code index"
-                  loading="lazy"
-                  decoding="async"
-                  className="shaman-feature-image mb-4 w-full rounded-lg"
-                />
-                <h3 className="mb-2 font-semibold text-[#efc66f]">Code Indexing</h3>
-                <p>
-                  Turn large source trees into searchable maps of files, symbols, definitions,
-                  references, and implementation relationships.
-                </p>
-              </article>
-              <article className="shaman-explainer-card rounded-xl p-5">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/features/semantic-enrichment.svg"
-                  alt="Semantic graph connecting code symbols, files, and relationships"
-                  loading="lazy"
-                  decoding="async"
-                  className="shaman-feature-image mb-4 w-full rounded-lg"
-                />
-                <h3 className="mb-2 font-semibold text-[#efc66f]">Semantic Enrichment</h3>
-                <p>
-                  Layer compiler, LSP, guide, and graph context onto code so people and agents can
-                  query meaning instead of raw text.
-                </p>
-              </article>
-            </div>
-          </section>
         </div>
       </main>
     </div>

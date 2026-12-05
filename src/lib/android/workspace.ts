@@ -2,6 +2,12 @@ import type { FileNode } from '@/types';
 
 export const ANDROID_BASE_REVISION = 'refs/tags/android-17.0.0_r1';
 
+export function isAndroidExcludedProject(path: string): boolean {
+  return ['external', 'prebuilts', 'kernel/prebuilts'].some(
+    (root) => path === root || path.startsWith(`${root}/`)
+  );
+}
+
 export const ANDROID_CORE_PROJECTS = [
   'frameworks/base',
   'frameworks/native',
@@ -44,13 +50,14 @@ export type AndroidWorkspace = Omit<AndroidWorkspaceLock, 'projects'> & {
   manifestTree: FileNode[];
 };
 
-export function safeAndroidPath(value: string): string {
+export function safeAndroidPath(value: string, options: { file?: boolean } = {}): string {
   if (
     !value ||
     value.startsWith('/') ||
     value.includes('\\') ||
     value.split('/').some((part) => !part || part === '.' || part === '..') ||
-    /[\x00-\x1f?#:]/.test(value)
+    /[\x00-\x1f]/.test(value) ||
+    (!options.file && /[?#:]/.test(value))
   ) {
     throw new Error(`Unsafe Android path: ${value}`);
   }

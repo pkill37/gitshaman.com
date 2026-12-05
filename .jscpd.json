@@ -1,5 +1,6 @@
 {
   "ignore": [
+    "indexer/vendor/**",
     "package-lock.json",
     "node_modules/**",
     ".next/**",

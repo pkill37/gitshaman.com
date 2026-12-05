@@ -1,19 +1,17 @@
 'use client';
-import type { StructuralSearch } from '@/lib/structural-search';
-import type { AndroidWorkspaceSource } from '@/lib/android/source';
 
 import React, { useState, useEffect, useRef } from 'react';
-import MonacoCodeEditor from './MonacoCodeEditor';
+import MonacoCodeEditor, { type MonacoCodeEditorProps } from './MonacoCodeEditor';
 import MarkdownPreview from './MarkdownPreview';
 import PdfPreview from './PdfPreview';
 import { fetchFileContent as fetchFromGitHub } from '@/lib/github-api';
 import { isPdfFile, type FileFetchResult } from '@/lib/file-fetch-debug';
-import type { ReferenceSearchState } from '@/types';
-import type { LoadedCodeIndex } from '@/lib/code-index';
 import { debugLog } from '@/lib/browser-debug';
 
-interface CodeEditorContainerProps {
-  filePath: string;
+interface CodeEditorContainerProps extends Omit<
+  MonacoCodeEditorProps,
+  'content' | 'contentFilePath' | 'isLoading' | 'fetchFile' | 'onOpenFile'
+> {
   onContentLoad?: (content: string) => void;
   onOpenFile?: (
     path: string,
@@ -25,17 +23,6 @@ interface CodeEditorContainerProps {
   fetchFile?: (path: string) => Promise<FileFetchResult>;
   markdownViewMode?: 'source' | 'preview';
   onToggleMarkdownPreview?: () => void;
-  scrollToLine?: number;
-  searchPattern?: string;
-  navigationNonce?: number;
-  onCursorChange?: (line: number, column: number) => void;
-  workspaceFilePaths?: string[];
-  workspaceId?: string;
-  codeIndex?: LoadedCodeIndex | null;
-  structuralSearch?: StructuralSearch | null;
-  androidSource?: AndroidWorkspaceSource | null;
-  editorTheme?: 'vs-dark' | 'vs';
-  onReferenceSearch?: (state: ReferenceSearchState) => void;
 }
 
 const isPreviewableMarkupFile = (path: string) => /\.(md|rst)$/i.test(path);

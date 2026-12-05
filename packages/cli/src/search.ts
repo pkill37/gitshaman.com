@@ -1,7 +1,5 @@
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { embeddingRequest, embeddingSignature, validateVectors } from './embeddings';
-import type { Config } from './repository';
 import type { Snapshot } from './analysis';
 
 export type SearchResult = {
@@ -10,7 +8,7 @@ export type SearchResult = {
   endLine: number;
   snippet: string;
   score: number;
-  provider: 'lexical' | 'semantic' | 'structural';
+  provider: 'lexical' | 'structural';
   snapshot: string;
 };
 function chunkSearchResult(
@@ -33,9 +31,7 @@ function chunkSearchResult(
 export async function search(
   directory: string,
   snapshot: Snapshot,
-  config: Config,
   text: string,
-  semantic = false,
   signal?: AbortSignal
 ): Promise<SearchResult[]> {
   if (!text.trim() || text.length > 2000) throw new Error('Search requires 1–2000 characters.');
@@ -44,8 +40,7 @@ export async function search(
     const response = await queryGeneration(
       directory,
       snapshot,
-      config,
-      { query: text, mode: semantic ? 'hybrid' : 'structural' },
+      { query: text, mode: 'structural' },
       signal
     );
     return response.results.map((hit) => ({
@@ -54,9 +49,7 @@ export async function search(
       endLine: hit.endLine,
       snippet: hit.snippet,
       score: hit.score,
-      provider: hit.evidence.includes('embedding similarity')
-        ? ('semantic' as const)
-        : ('structural' as const),
+      provider: 'structural' as const,
       snapshot: response.snapshot,
     }));
   }
@@ -78,34 +71,6 @@ export async function search(
         chunkSearchResult(row, 1 / (rank + 1), 'lexical', snapshot.signature)
       )
     );
-    if (semantic) {
-      const metadata = db.prepare('SELECT * FROM EmbeddingMetadata').get();
-      if (!metadata || metadata.Signature !== embeddingSignature(config))
-        throw new Error('Compatible embeddings are unavailable. Run gitshaman embed.');
-      const [vector] = validateVectors(
-        await embeddingRequest(config, [text], signal),
-        1,
-        Number(metadata.Dimension)
-      );
-      const matches = db
-        .prepare('SELECT c.*, v.Vector FROM Vectors v JOIN Chunks c ON c.Id = v.ChunkId')
-        .all()
-        .map((row) => {
-          const [stored] = validateVectors([JSON.parse(String(row.Vector))], 1, vector.length);
-          const score = stored.reduce((sum, value, index) => sum + value * vector[index], 0);
-          return { row, score };
-        })
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 30);
-      for (const { row, score } of matches) {
-        if (score < 0.15) continue;
-        const existing = results.get(Number(row.Id));
-        results.set(
-          Number(row.Id),
-          chunkSearchResult(row, score + (existing?.score ?? 0), 'semantic', snapshot.signature)
-        );
-      }
-    }
     return [...results.values()].sort((a, b) => b.score - a.score).slice(0, 30);
   } finally {
     db.close();

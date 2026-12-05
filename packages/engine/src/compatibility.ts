@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { SCHEMA_SQL, extractGuideLinks } from '../../../scripts/code-index-builder';
+import { SCHEMA_SQL, extractGuideLinks } from '../../../scripts/code-index-schema';
 import { CODE_INDEX_VERSION } from '../../../src/lib/code-index';
 import type { EngineCall, EngineDocument, EngineManifest } from './types';
 
@@ -20,7 +20,14 @@ export function exportCompatibilityIndex(options: {
     readonly: true,
   });
   const output = new Database(options.output);
+  let sourceSpool: number | undefined;
   try {
+    const hasSpoolColumns = (input.pragma('table_info(Files)') as Array<{ name: string }>).some(
+      (column) => column.name === 'ContentOffset'
+    );
+    const fileRows = hasSpoolColumns
+      ? 'SELECT Path,Language,ContentOffset,ContentLength FROM Files ORDER BY Path'
+      : 'SELECT Path,Language,NULL AS ContentOffset,NULL AS ContentLength FROM Files ORDER BY Path';
     output.exec(SCHEMA_SQL);
     output
       .prepare('INSERT INTO Metadata VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -61,8 +68,27 @@ export function exportCompatibilityIndex(options: {
                   ? 'function'
                   : kind;
     output.transaction(() => {
-      for (const file of input.prepare('SELECT Path,Language FROM Files ORDER BY Path').iterate()) {
-        const content = fs.readFileSync(path.join(options.source, String(file.Path)), 'utf8');
+      for (const file of input.prepare(fileRows).iterate()) {
+        let content: string;
+        if (typeof file.ContentOffset === 'number' && typeof file.ContentLength === 'number') {
+          sourceSpool ??= fs.openSync(path.join(options.artifact, 'source-content.bin'), 'r');
+          const bytes = Buffer.allocUnsafe(file.ContentLength);
+          let offset = 0;
+          while (offset < bytes.length) {
+            const read = fs.readSync(
+              sourceSpool,
+              bytes,
+              offset,
+              bytes.length - offset,
+              file.ContentOffset + offset
+            );
+            if (!read) throw new Error(`Truncated source spool for ${String(file.Path)}`);
+            offset += read;
+          }
+          content = bytes.toString('utf8');
+        } else {
+          content = fs.readFileSync(path.join(options.source, String(file.Path)), 'utf8');
+        }
         const id = Number(
           fileInsert.run(
             file.Path,
@@ -183,6 +209,7 @@ export function exportCompatibilityIndex(options: {
     })();
     output.exec('ANALYZE;');
   } finally {
+    if (sourceSpool !== undefined) fs.closeSync(sourceSpool);
     input.close();
     output.close();
   }

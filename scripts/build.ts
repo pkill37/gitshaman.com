@@ -1,221 +1,159 @@
 #!/usr/bin/env node
-
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
-import { spawn } from 'child_process';
-import { fileURLToPath } from 'url';
-import { inspectCorpusState } from './download-repos';
-import { writeGuideRegistry } from './generate-guide-registry';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { fmtDuration } from './tqdm';
 
-type Step = {
-  name: string;
-  command: string;
-  args: string[];
-  env?: Record<string, string>;
-};
-
-type CodeIndexRunStats = {
-  repoCount: number;
-  totalDurationMs: number;
-  totalFileCount: number;
-  totalSymbolCount: number;
-  totalEdgeCount?: number;
-  totalTruncatedFileCount: number;
-};
-
-function fail(message: string): never {
-  console.error(`\nERROR: ${message}\n`);
-  process.exit(1);
-}
-
-function isTruthyEnv(name: string): boolean {
-  const value = process.env[name]?.trim().toLowerCase();
-  return value === '1' || value === 'true' || value === 'yes';
-}
-
-function shouldSkipCorpusBuild(): boolean {
-  if (process.env.EXPLORAR_SKIP_CORPUS_BUILD !== undefined) {
-    return isTruthyEnv('EXPLORAR_SKIP_CORPUS_BUILD');
-  }
-
-  return isTruthyEnv('CF_PAGES');
-}
-
-function readCodeIndexStats(statsPath: string): CodeIndexRunStats | null {
-  if (!fs.existsSync(statsPath)) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(fs.readFileSync(statsPath, 'utf-8')) as CodeIndexRunStats;
-  } catch {
-    return null;
-  }
-}
-
-function formatCodeIndexStats(stats: CodeIndexRunStats | null): string {
-  if (!stats || stats.repoCount === 0) {
-    return '0s (no repos indexed; corpus cache current)';
-  }
-
-  const truncatedNote =
-    stats.totalTruncatedFileCount > 0 ? `, ${stats.totalTruncatedFileCount} truncated` : '';
-  const edgeNote =
-    typeof stats.totalEdgeCount === 'number' ? `, ${stats.totalEdgeCount} edges` : '';
-  return `${fmtDuration(stats.totalDurationMs)} across ${stats.repoCount} repo(s), ${stats.totalFileCount} files, ${stats.totalSymbolCount} symbols${edgeNote}${truncatedNote}`;
-}
-
-function runStep(index: number, total: number, step: Step): Promise<void> {
-  const startedAt = Date.now();
-  console.log(`\n[${index}/${total}] ${step.name}`);
-  console.log(`  $ ${step.command} ${step.args.join(' ')}`);
-
-  return new Promise((resolve, reject) => {
-    const child = spawn(step.command, step.args, {
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        ...step.env,
-      },
-    });
-
-    child.on('error', (error) => {
-      reject(new Error(`${step.name} failed to launch: ${error.message}`));
-    });
-
-    child.on('close', (code) => {
-      if (code !== 0) {
-        reject(new Error(`${step.name} exited with status ${code ?? 'unknown'}`));
-        return;
-      }
-
-      console.log(`  done in ${fmtDuration(Date.now() - startedAt)}`);
-      resolve();
-    });
-  });
-}
-
-async function runConcurrentGroup(
-  index: number,
-  total: number,
-  label: string,
-  steps: Step[]
-): Promise<void> {
-  const startedAt = Date.now();
-  console.log(`\n[${index}/${total}] ${label}`);
-  console.log('  running in parallel:');
-  for (const step of steps) {
-    console.log(`  - ${step.name}`);
-  }
-
-  const results = await Promise.allSettled(steps.map((step) => runStep(index, total, step)));
-
-  const failures = results
-    .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-    .map((result) => result.reason);
-
-  if (failures.length > 0) {
-    const message = failures
-      .map((failure) => (failure instanceof Error ? failure.message : String(failure)))
-      .join('\n');
-    fail(message);
-  }
-
-  console.log(`  done in ${fmtDuration(Date.now() - startedAt)}`);
-}
-
 async function main(): Promise<void> {
-  const startedAt = Date.now();
-  const codeIndexStatsPath = path.join(
-    os.tmpdir(),
-    `explorar-code-index-stats-${process.pid}.json`
-  );
-  let codeIndexStats: CodeIndexRunStats | null = null;
-  console.log('\n[build] starting 6 phases');
-
-  console.log('\n[1/6] Generate guide registry');
-  writeGuideRegistry();
-
-  if (shouldSkipCorpusBuild()) {
-    console.log('\n[2/6] Download curated corpus');
-    console.log(
-      '  skipped: CI shell build uses the prebuilt R2 corpus (set EXPLORAR_SKIP_CORPUS_BUILD=0 to force local corpus generation)'
-    );
-  } else {
-    const corpusState = await inspectCorpusState({
-      only: [],
-      skip: [],
-      depth: 1,
-      list: false,
-      reindex: false,
+  const started = Date.now();
+  const steps = [
+    { name: 'Validate guides', command: 'npm', args: ['run', 'guides'] },
+    {
+      name: 'Prepare browser assets',
+      command: process.execPath,
+      args: ['--import', 'tsx', 'scripts/prepare-public-assets.ts', '--shell'],
+    },
+    {
+      name: 'Build website',
+      command: process.execPath,
+      args: [
+        fileURLToPath(new URL('../node_modules/next/dist/bin/next', import.meta.url)),
+        'build',
+      ],
+    },
+  ];
+  const total = steps.length + 1;
+  for (const [index, step] of steps.entries()) {
+    console.log(`\n[${index + 1}/${total}] ${step.name}`);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(step.command, step.args, { stdio: 'inherit' });
+      child.once('error', reject);
+      child.once('close', (code) =>
+        code === 0 ? resolve() : reject(new Error(`${step.name} exited with status ${code}`))
+      );
     });
+  }
+  console.log(`\n[${total}/${total}] Report build`);
+  reportBuild();
+  console.log(`[build] complete in ${fmtDuration(Date.now() - started)}`);
+}
 
-    if (corpusState.staleRepos.length === 0) {
-      console.log('\n[2/6] Download curated corpus');
-      console.log(`  skipped: ${corpusState.totalRepos} repos already cached`);
+const CLOUDFLARE_FILE_LIMIT = 20_000;
+const CLOUDFLARE_FILE_WARN = 18_000;
+const CLOUDFLARE_MAX_FILE_SIZE_MB = 25;
+
+interface FileStat {
+  path: string;
+  size: number;
+  ext: string;
+}
+
+function walk(dir: string, files: FileStat[] = []): FileStat[] {
+  if (!fs.existsSync(dir)) return files;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walk(full, files);
     } else {
-      console.log('\n[2/6] Download curated corpus');
-      console.log('  refresh required before build:');
-      if (corpusState.staleRepos.length > 0) {
-        console.log(`  - refreshing ${corpusState.staleRepos.length} repo target(s)`);
-      }
-      await runStep(2, 6, {
-        name: 'Download curated corpus',
-        command: 'tsx',
-        args: ['scripts/download-repos.ts', '--depth=1'],
-        env: {
-          CODE_INDEX_STATS_PATH: codeIndexStatsPath,
-        },
-      });
-      codeIndexStats = readCodeIndexStats(codeIndexStatsPath);
+      const size = fs.statSync(full).size;
+      const ext = path.extname(entry.name).toLowerCase() || '(no ext)';
+      files.push({ path: full, size, ext });
+    }
+  }
+  return files;
+}
+
+function fmt(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+function bar(ratio: number, width = 20): string {
+  const filled = Math.round(ratio * width);
+  return '█'.repeat(filled) + '░'.repeat(width - filled);
+}
+
+function reportBuild() {
+  const outDir = path.join(process.cwd(), 'out');
+
+  console.log('\n' + '═'.repeat(60));
+  console.log('  SHELL BUILD REPORT');
+  console.log('═'.repeat(60));
+
+  if (!fs.existsSync(outDir)) {
+    console.log('  WARNING: out/ not found - build output missing');
+    console.log('═'.repeat(60) + '\n');
+    return;
+  }
+
+  const allFiles = walk(outDir);
+  const totalFiles = allFiles.length;
+  const totalSize = allFiles.reduce((sum, f) => sum + f.size, 0);
+
+  // ── Cloudflare limits ──────────────────────────────────────────
+  const limitRatio = totalFiles / CLOUDFLARE_FILE_LIMIT;
+  const status =
+    totalFiles > CLOUDFLARE_FILE_LIMIT
+      ? 'OVER LIMIT'
+      : totalFiles > CLOUDFLARE_FILE_WARN
+        ? 'NEAR LIMIT'
+        : 'OK';
+
+  console.log(
+    `\n  Files   ${totalFiles.toLocaleString()} / ${CLOUDFLARE_FILE_LIMIT.toLocaleString()}  [${bar(
+      Math.min(limitRatio, 1)
+    )}]  ${status}`
+  );
+  console.log(`  Size    ${fmt(totalSize)}`);
+
+  // Large files warning
+  const oversized = allFiles.filter((f) => f.size > CLOUDFLARE_MAX_FILE_SIZE_MB * 1024 * 1024);
+  if (oversized.length > 0) {
+    console.log(
+      `\n  WARNING: ${oversized.length} file(s) exceed ${CLOUDFLARE_MAX_FILE_SIZE_MB} MB:`
+    );
+    for (const f of oversized) {
+      console.log(`     ${path.relative(outDir, f.path)}  (${fmt(f.size)})`);
     }
   }
 
-  await runConcurrentGroup(3, 6, 'Guide validation', [
-    {
-      name: 'Lint guide prose',
-      command: 'tsx',
-      args: ['scripts/lint-guide-prose.ts'],
-    },
-    {
-      name: 'Validate guide frontmatter',
-      command: 'tsx',
-      args: ['scripts/validate-guides.ts'],
-    },
-    {
-      name: 'Check guide references against corpus',
-      command: 'tsx',
-      args: ['scripts/check-guide-refs.ts'],
-    },
-  ]);
+  // ── Top file types ─────────────────────────────────────────────
+  const byExt = new Map<string, { count: number; size: number }>();
+  for (const f of allFiles) {
+    const cur = byExt.get(f.ext) ?? { count: 0, size: 0 };
+    byExt.set(f.ext, { count: cur.count + 1, size: cur.size + f.size });
+  }
+  const sorted = [...byExt.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 8);
 
-  await runStep(4, 6, {
-    name: 'Prepare shell-only public assets',
-    command: 'tsx',
-    args: ['scripts/prepare-public-assets.ts', '--shell'],
-  });
+  console.log('\n  TOP FILE TYPES');
+  console.log('  ' + '─'.repeat(56));
+  for (const [ext, { count, size }] of sorted) {
+    const pct = ((count / totalFiles) * 100).toFixed(1);
+    console.log(
+      `  ${ext.padEnd(14)}${count.toLocaleString().padStart(7)} files  ${pct.padStart(
+        5
+      )}%  ${fmt(size).padStart(9)}`
+    );
+  }
 
-  await runStep(5, 6, {
-    name: 'Run Next.js production build',
-    command: 'next',
-    args: ['build'],
-  });
+  // ── Largest files ──────────────────────────────────────────────
+  const largest = [...allFiles].sort((a, b) => b.size - a.size).slice(0, 5);
+  console.log('\n  LARGEST FILES');
+  console.log('  ' + '─'.repeat(56));
+  for (const f of largest) {
+    const rel = path.relative(outDir, f.path);
+    const truncated = rel.length > 46 ? '…' + rel.slice(-45) : rel;
+    console.log(`  ${truncated.padEnd(46)}  ${fmt(f.size).padStart(9)}`);
+  }
 
-  await runStep(6, 6, {
-    name: 'Generate build report',
-    command: 'tsx',
-    args: ['scripts/report-build.ts'],
-  });
-
-  console.log(`\n[build] code indexing total: ${formatCodeIndexStats(codeIndexStats)}`);
-  console.log(`[build] complete in ${fmtDuration(Date.now() - startedAt)}`);
+  console.log('\n' + '═'.repeat(60) + '\n');
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
+if (process.argv[1] === fileURLToPath(import.meta.url))
   main().catch((error) => {
-    fail(error instanceof Error ? error.message : String(error));
+    console.error(error);
+    process.exitCode = 1;
   });
-}

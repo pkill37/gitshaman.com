@@ -65,7 +65,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `tsx scripts/prepare-public-assets.ts --dev --sqljs && tsx scripts/test-dev-server.ts --port ${testPort}`,
+    command: `node --import tsx scripts/generate-guide-registry.ts && node --import tsx scripts/prepare-public-assets.ts --dev && node --import tsx scripts/test-dev-server.ts --port ${testPort}`,
     url: baseURL,
     env: testEnvironment,
     reuseExistingServer: process.env.PLAYWRIGHT_REUSE_SERVER === '1',

@@ -1,5 +1,23 @@
 import { expect, test } from '@playwright/test';
 
+test('direct README previews render Mermaid fences with Pele', async ({ page }) => {
+  await page.route('https://api.github.com/repos/guide-test/diagrams/contents**', (route) =>
+    route.fulfill({ json: [{ name: 'README.md', path: 'README.md', type: 'file', size: 100 }] })
+  );
+  await page.route(
+    'https://raw.githubusercontent.com/guide-test/diagrams/main/README.md',
+    (route) =>
+      route.fulfill({
+        body: '# Diagram fixture\n\n```mermaid\nflowchart LR\n  A[Input] --> B[Output]\n```\n',
+      })
+  );
+  await page.goto('/guide-test/diagrams/?ref=main&file=README.md');
+  await page.getByRole('button', { name: 'Open preview', exact: true }).click();
+  const preview = page.locator('[data-markdown-preview="README.md"]');
+  await expect(preview.locator('svg.pele-flowchart')).toBeVisible();
+  await expect(preview.locator('svg.pele-flowchart')).toContainText('Output');
+});
+
 test('waits for the actual default branch before loading the root directory', async ({ page }) => {
   const revisions: Array<string | null> = [];
   let releaseMetadata!: () => void;

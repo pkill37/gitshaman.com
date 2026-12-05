@@ -37,30 +37,8 @@ function getR2BucketBaseUrl(): string {
   return '';
 }
 
-export function hasConfiguredR2BucketBaseUrl(): boolean {
-  return getR2BucketBaseUrl().length > 0;
-}
-
-export function isLocalFilesystemCorpusAvailable(): boolean {
-  return process.env.NODE_ENV === 'development';
-}
-
 export function getDefaultCuratedRepoSourceMode(): CuratedRepoSourceMode {
-  return isLocalFilesystemCorpusAvailable() ? 'local-filesystem' : 'r2-bucket';
-}
-
-export function normalizeCuratedRepoSourceMode(
-  sourceMode: CuratedRepoSourceMode
-): CuratedRepoSourceMode {
-  if (sourceMode === 'local-filesystem' && !isLocalFilesystemCorpusAvailable()) {
-    return 'r2-bucket';
-  }
-
-  if (sourceMode === 'r2-bucket' && !hasConfiguredR2BucketBaseUrl()) {
-    return isLocalFilesystemCorpusAvailable() ? 'local-filesystem' : 'r2-bucket';
-  }
-
-  return sourceMode;
+  return getR2BucketBaseUrl().length > 0 ? 'r2-bucket' : 'local-filesystem';
 }
 
 export function buildCuratedRepoUrl(

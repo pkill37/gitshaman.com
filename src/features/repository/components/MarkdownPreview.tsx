@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef } from 'react';
+import type { Mounted } from 'pele/lazy';
 import { marked, type Tokens } from 'marked';
 import { createRepoMarkdownRenderer } from '@/lib/markdown-renderer';
 import { escapeHtml, hasUnsafeScheme, resolveRepoRelativePath } from '@/lib/markdown-navigation';
@@ -33,7 +34,7 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   const html = useMemo(() => {
     const renderer = createRepoMarkdownRenderer({
       baseFilePath: filePath,
-      allowMermaid: true,
+      allowDiagrams: true,
       escapeHtmlBlocks: true,
     });
 
@@ -122,40 +123,44 @@ const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
   useEffect(() => {
     const root = articleRef.current;
-    const diagrams = root
-      ? Array.from(root.querySelectorAll<HTMLElement>('[data-mermaid-diagram]'))
-      : [];
+    const diagrams = root ? Array.from(root.querySelectorAll<HTMLElement>('[data-diagram]')) : [];
     if (diagrams.length === 0) {
       return;
     }
 
     let isCancelled = false;
+    const mounted: Mounted[] = [];
 
-    import('mermaid')
-      .then(({ default: mermaid }) => {
-        if (isCancelled) {
-          return;
-        }
-
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: 'strict',
-          theme: 'dark',
-        });
-
-        return mermaid.run({ nodes: diagrams });
+    import('pele/lazy')
+      .then(({ mountAsync }) => {
+        if (isCancelled) return;
+        return Promise.all(
+          diagrams.map(async (diagram) => {
+            const instance = await mountAsync(diagram, diagram.textContent ?? '', {
+              links: false,
+              images: false,
+              zoom: false,
+              onError: () => diagram.setAttribute('data-diagram-error', 'true'),
+              onRender: () => diagram.removeAttribute('data-diagram-error'),
+            });
+            if (isCancelled) instance.destroy();
+            else mounted.push(instance);
+          })
+        );
       })
       .catch((error) => {
+        if (isCancelled) return;
         for (const diagram of diagrams) {
-          diagram.setAttribute('data-mermaid-error', 'true');
+          diagram.setAttribute('data-diagram-error', 'true');
         }
-        console.error('Failed to render Mermaid diagram', error);
+        console.error('Failed to load diagram renderer', error);
       });
 
     return () => {
       isCancelled = true;
+      mounted.forEach((instance) => instance.destroy());
     };
-  }, [html]);
+  }, [html, isLoading]);
 
   if (isLoading) {
     return (

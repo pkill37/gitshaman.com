@@ -36,7 +36,7 @@ test('guide parser and document loader bundle for the browser without Node built
     platform: 'browser',
     format: 'esm',
     loader: { '.md': 'text' },
-    outdir: '/tmp/gitshaman-frontmatter-test',
+    outdir: '.cache/tests/frontmatter',
     write: false,
   });
 });

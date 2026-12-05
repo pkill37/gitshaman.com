@@ -12,6 +12,18 @@ function render(content: string, linkRepoReferences = true) {
   }) as string;
 }
 
+test('diagram previews keep Mermaid syntax escaped and require an explicit opt-in', () => {
+  const markdown =
+    '```mermaid\nflowchart LR\n  A["<img src=x onerror=alert(1)>"] --> B[Ready]\n```';
+  const html = marked.parse(markdown, {
+    renderer: createRepoMarkdownRenderer({ allowDiagrams: true }),
+  }) as string;
+  assert.match(html, /class="markdown-diagram" data-diagram/);
+  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /<img\b/);
+  assert.doesNotMatch(render(markdown), /data-diagram/);
+});
+
 test('explicit links own their code labels without nested navigation or duplicate icons', () => {
   const labels = [
     '`pthread_create`',

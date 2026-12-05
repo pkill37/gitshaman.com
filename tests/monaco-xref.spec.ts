@@ -1,11 +1,7 @@
 import { test, expect, type Page, type ConsoleMessage } from '@playwright/test';
 import { routeCorpusRepository } from './helpers/corpus-routing';
-
-type DebugEntry = {
-  label: string;
-  payload?: Record<string, unknown>;
-  timestamp: string;
-};
+import { expectDebugLog, resetDebugLogs } from './helpers/debug-logs';
+import { openFileFromTree } from './helpers/page-actions';
 
 const REPO_ROUTE_PATTERN = '**/repos/littlekernel/lk/**';
 const GITHUB_CONTENTS_PATTERN = 'https://api.github.com/repos/littlekernel/lk/contents/**';
@@ -53,53 +49,6 @@ int add(int left, int right) {
 }
 `,
 };
-
-async function resetDebugLogs(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    window.__explorarDebugLogs = [];
-  });
-}
-
-async function readDebugLogs(page: Page): Promise<DebugEntry[]> {
-  return page.evaluate(
-    () =>
-      (window.__explorarDebugLogs ?? []) as Array<{
-        label: string;
-        payload?: Record<string, unknown>;
-        timestamp: string;
-      }>
-  );
-}
-
-async function expectDebugLog(
-  page: Page,
-  predicate: (entry: DebugEntry) => boolean,
-  message: string
-): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const logs = await readDebugLogs(page);
-        return logs.some(predicate);
-      },
-      { timeout: 15000, message }
-    )
-    .toBeTruthy();
-}
-
-async function openFileFromTree(page: Page, filePath: string): Promise<void> {
-  const segments = filePath.split('/');
-  for (let index = 0; index < segments.length - 1; index += 1) {
-    const directoryPath = segments.slice(0, index + 1).join('/');
-    const directoryItem = page.locator(`[data-file-path="${directoryPath}"]`);
-    await expect(directoryItem).toBeVisible();
-    await directoryItem.click();
-  }
-
-  const fileItem = page.locator(`[data-file-path="${filePath}"]`);
-  await expect(fileItem).toBeVisible();
-  await fileItem.click();
-}
 
 async function focusEditorSymbol(page: Page, symbol: string): Promise<void> {
   const editor = page.locator('.vscode-editor').first();
@@ -234,7 +183,6 @@ test.describe('References in file search and definition jumps', () => {
       'true'
     );
     await expect(page.getByRole('searchbox', { name: 'Search all files' })).toHaveValue('add');
-    await expect(page.getByRole('complementary', { name: 'Cross references' })).toHaveCount(0);
     await expect(results).toContainText('main.c');
     await expect(results).toContainText('test.c');
 

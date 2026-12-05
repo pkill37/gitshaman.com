@@ -50,5 +50,3 @@ export const CURATED_TEST_REPOS = [
     slug: 'llvm-project',
   },
 ] as const;
-
-export const CURATED_TEST_SITEMAP_PATHS = CURATED_TEST_REPOS.map(({ slug }) => slug);
