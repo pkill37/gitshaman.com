@@ -6,6 +6,10 @@ test.describe('Mobile navigation', { tag: '@mobile' }, () => {
 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByRole('main')).toBeVisible();
-    await expect(page.locator('body')).not.toHaveCSS('overflow-x', 'scroll');
+    const viewport = await page.evaluate(() => ({
+      contentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    }));
+    expect(viewport.contentWidth).toBeLessThanOrEqual(viewport.viewportWidth);
   });
 });

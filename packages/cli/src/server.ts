@@ -5,7 +5,8 @@ import http from 'node:http';
 import { currentGeneration, freshness, fileTree } from './analysis';
 import { readConfig, readEligibleFile, readRepositoryImage, workingFiles } from './repository';
 import { search } from './search';
-import { callTool } from './mcp';
+import { queryRepository } from './query';
+import type { EngineQuery } from '../../engine/src/types';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -99,18 +100,8 @@ export async function serveWorkspace(
         if (url.pathname === '/api/query') {
           const encoded = url.searchParams.get('request') ?? '';
           if (encoded.length > 32000) throw new Error('Query request is too large.');
-          const request = JSON.parse(encoded) as Record<string, unknown>;
-          const mode = String(request.mode ?? 'structural');
-          const namedTool = ['definition', 'references', 'callers', 'callees'].includes(mode);
-          const { mode: _mode, ...toolArguments } = request;
-          json(
-            await callTool(
-              root,
-              namedTool ? mode : 'query',
-              namedTool ? toolArguments : request,
-              controller.signal
-            )
-          );
+          const request = JSON.parse(encoded) as EngineQuery;
+          json(await queryRepository(root, request, controller.signal));
           return;
         }
         if (url.pathname === '/api/status') {
@@ -143,14 +134,7 @@ export async function serveWorkspace(
         }
         if (url.pathname === '/api/search') {
           json(
-            await search(
-              directory,
-              snapshot,
-              config,
-              url.searchParams.get('q') ?? '',
-              url.searchParams.get('semantic') === '1',
-              controller.signal
-            )
+            await search(directory, snapshot, url.searchParams.get('q') ?? '', controller.signal)
           );
           return;
         }

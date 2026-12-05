@@ -11,16 +11,12 @@ import {
   repositoryRoot,
   withWriter,
   workingFiles,
-  writeJson,
 } from './repository';
-import { analyze, checksums, componentVersions, currentGeneration } from './analysis';
-import { embedGeneration } from './embeddings';
+import { analyze, checksums, componentVersions } from './analysis';
 import { serveWorkspace } from './server';
 import { queryRepository } from './query';
-import { serveMcp } from './mcp';
 import { watchAnalysis } from './watch';
 import { NativeEngine } from '../../engine/src/native';
-import { share } from './share';
 
 const HELP = `GitShaman ${CLI_VERSION} — local repository analysis
 
@@ -31,22 +27,17 @@ Usage: gitshaman <command> [options]
   viz           Open the local source workspace and graph
   parser [path] Inspect extracted symbols and dependencies
   query <text>  Retrieve cited, token-budgeted source context
-  mcp           Serve read-only agent tools over stdio
-  embed         Refresh optional embeddings independently
   version       Show component versions
-  verify        Verify packaged assets, indexes, and embeddings
+  verify        Verify packaged assets and indexes
   checksum      Refresh observed source checksums
-  share         Contribute a public commit through a GitHub PR
 
 Global: --repo <directory> --json --help
-Analyze: --committed --with-embeddings --no-embed --force --watch
-Query: --mode structural|hybrid|entities|definition|references|callers|callees
+Analyze: --committed --force --watch
+Query: --mode structural|entities|definition|references|callers|callees
        --anchors <comma-separated-symbols> --max-tokens <number> --scope <path>
 Viz: --port <number> --no-open
-Share: --dry-run --source owner/repo --name <name> --description <text>
-       --slug <slug> --guide <markdown-file> --no-open
 
-Embeddings are opt-in. Use analyze --watch to refresh source changes.
+Use analyze --watch to refresh source changes.
 `;
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 export function openBrowser(url: string): void {
@@ -100,8 +91,6 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     if (command === 'analyze') {
       const options = {
         committed: values.committed,
-        noEmbed: values['no-embed'],
-        withEmbeddings: values['with-embeddings'],
         force: values.force,
         signal: controller.signal,
       };
@@ -114,13 +103,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           {
             query: target!,
             mode: values.mode as
-              | 'structural'
-              | 'hybrid'
-              | 'definition'
-              | 'references'
-              | 'callers'
-              | 'callees'
-              | undefined,
+              'structural' | 'definition' | 'references' | 'callers' | 'callees' | undefined,
             anchors: values.anchors?.split(',').filter(Boolean),
             maxTokens: values['max-tokens'] ? Number(values['max-tokens']) : undefined,
             scope: values.scope,
@@ -128,20 +111,8 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
           controller.signal
         )
       );
-    else if (command === 'mcp')
-      await serveMcp(root, process.stdin, process.stdout, controller.signal);
     else if (command === 'checksum') print(await withWriter(root, async () => checksums(root)));
     else if (command === 'verify') print(verify(root, dist));
-    else if (command === 'embed')
-      print(
-        await withWriter(root, async () => {
-          const { directory, snapshot } = currentGeneration(root);
-          const result = await embedGeneration(root, directory, config, controller.signal);
-          snapshot.embeddings = 'ready';
-          writeJson(path.join(directory, 'snapshot.json'), snapshot);
-          return result;
-        })
-      );
     else if (command === 'parser') {
       const files = workingFiles(root, config.analysis).files;
       const selected = target
@@ -170,21 +141,6 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       } finally {
         parser.close();
       }
-    } else if (command === 'share') {
-      const result = await withWriter(root, () =>
-        share(root, {
-          source: values.source,
-          name: values.name,
-          description: values.description,
-          slug: values.slug,
-          guide: values.guide,
-          dryRun: values['dry-run'],
-          noOpen: values['no-open'],
-        })
-      );
-      print(result);
-      if (!values['no-open'] && !values['dry-run'] && typeof result.url === 'string')
-        openBrowser(result.url);
     } else if (command === 'viz') {
       const workspace = await serveWorkspace(root, path.join(dist, 'workspace'), port);
       const { server } = workspace;

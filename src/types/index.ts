@@ -63,7 +63,7 @@ export interface GitHubApiResponse {
   encoding?: string;
 }
 
-// File System Access API types (for browser compatibility)
+// Cloudflare Pages runtime types
 declare global {
   interface R2Object {
     body: BodyInit | null;
@@ -87,40 +87,6 @@ declare global {
     Env = unknown,
     Params extends Record<string, string | string[]> = Record<string, string | string[]>,
   > = (context: PagesFunctionContext<Env, Params>) => Response | Promise<Response>;
-
-  interface Window {
-    showDirectoryPicker?: (options?: {
-      mode?: 'read' | 'readwrite';
-      startIn?: 'desktop' | 'documents' | 'downloads' | 'music' | 'pictures' | 'videos';
-    }) => Promise<FileSystemDirectoryHandle>;
-  }
-
-  interface FileSystemHandle {
-    readonly kind: 'file' | 'directory';
-    readonly name: string;
-  }
-
-  interface FileSystemFileHandle extends FileSystemHandle {
-    readonly kind: 'file';
-    getFile(): Promise<File>;
-    createWritable(): Promise<FileSystemWritableFileStream>;
-  }
-
-  interface FileSystemDirectoryHandle extends FileSystemHandle {
-    readonly kind: 'directory';
-    entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
-    getDirectoryHandle(
-      name: string,
-      options?: { create?: boolean }
-    ): Promise<FileSystemDirectoryHandle>;
-    getFileHandle(name: string, options?: { create?: boolean }): Promise<FileSystemFileHandle>;
-    removeEntry(name: string, options?: { recursive?: boolean }): Promise<void>;
-  }
-
-  interface FileSystemWritableFileStream extends WritableStream {
-    write(data: string | BufferSource | Blob): Promise<void>;
-    close(): Promise<void>;
-  }
 }
 
 // GitHub API constants
@@ -128,6 +94,4 @@ export const GITHUB_CONFIG = {
   owner: 'torvalds',
   repo: 'linux',
   branch: 'v6.1', // Very stable 6.x LTS branch
-  apiBase: 'https://api.github.com/repos',
-  rawBase: 'https://raw.githubusercontent.com',
 } as const;

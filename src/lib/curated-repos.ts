@@ -1,9 +1,12 @@
 import { ANDROID_BASE_REVISION, ANDROID_CORE_PROJECTS } from './android/workspace';
-import contributions from '../curated/registry';
-import { validateContribution, type CuratedContribution } from './curated-contribution';
 
 export interface CuratedRepoConfig {
-  androidWorkspace?: { projects: string[]; manifestUrl?: string; aospRevision?: string };
+  androidWorkspace?: {
+    /** Required paths used to validate coverage; all non-external manifest projects are downloaded. */
+    projects: string[];
+    manifestUrl?: string;
+    aospRevision?: string;
+  };
   id: string;
   owner: string;
   repo: string;
@@ -15,7 +18,6 @@ export interface CuratedRepoConfig {
   revision: string;
   /** Guide document that is authored against this exact curated revision. */
   guideId?: string;
-  contribution?: CuratedContribution;
   displayName: string;
   description: string;
   seoDescription: string;
@@ -40,7 +42,7 @@ export function getCuratedRepoAvatarUrl(
   return `/avatars/${repo.avatarFile ?? `${repo.owner}.png`}?v=20261014`;
 }
 
-export const BUILTIN_CURATED_REPOS: CuratedRepoConfig[] = [
+export const CURATED_REPOS: CuratedRepoConfig[] = [
   {
     id: 'trusted-firmware-a',
     owner: 'ARM-software',
@@ -674,48 +676,6 @@ export const BUILTIN_CURATED_REPOS: CuratedRepoConfig[] = [
   },
 ];
 
-export function mergeContributions(
-  builtins: CuratedRepoConfig[],
-  records: unknown[]
-): CuratedRepoConfig[] {
-  const merged = [...builtins];
-  for (const value of records) {
-    const record = validateContribution(value);
-    const index = merged.findIndex(
-      (repo) =>
-        toRepoKey(repo.owner, repo.repo).toLowerCase() ===
-        toRepoKey(record.owner, record.repo).toLowerCase()
-    );
-    const existing = index < 0 ? undefined : merged[index];
-    if (existing && existing.slug !== record.slug)
-      throw new Error('Contributions must preserve existing repository slugs.');
-    const config: CuratedRepoConfig = {
-      ...existing,
-      id:
-        existing?.id ?? `${record.owner}-${record.repo}`.toLowerCase().replace(/[^a-z0-9-]/g, '-'),
-      owner: record.owner,
-      repo: record.repo,
-      revision: record.revision,
-      ref: record.revision,
-      slug: record.slug,
-      guideId: record.guideId,
-      displayName: record.displayName,
-      description: record.description,
-      seoDescription: record.description,
-      seoKeywords: existing?.seoKeywords ?? [record.repo, 'source code', 'code analysis'],
-      sitemapPriority: existing?.sitemapPriority ?? 0.7,
-      category: existing?.category ?? 'Community',
-      contribution: record,
-    };
-    if (index < 0) merged.push(config);
-    else merged[index] = config;
-  }
-  validateCuratedRepos(merged);
-  return merged;
-}
-
-export const CURATED_REPOS = mergeContributions(BUILTIN_CURATED_REPOS, contributions);
-
 function validateCuratedRepos(repos: CuratedRepoConfig[]): void {
   const ids = new Set<string>();
   const repoKeys = new Set<string>();
@@ -782,6 +742,7 @@ const CURATED_REPO_ACCENTS: Record<string, string> = {
   'littlekernel/lk': '#22c55e',
   'seL4/seL4': '#eab308',
   'reactos/reactos': '#06b6d4',
+  'aosp-mirror/platform_manifest': '#00a86b',
   'LineageOS/android': '#00a86b',
   'GrapheneOS/platform_manifest': '#10b981',
   'python/cpython': '#f59e0b',

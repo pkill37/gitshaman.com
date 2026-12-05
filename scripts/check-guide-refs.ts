@@ -147,6 +147,11 @@ export function buildPathIndex(repoRoot: string): Map<string, string[]> {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+export function hasGuideCorpus(repoRoot: string): boolean {
+  // Sync creates the root before downloading sources and writes this after preparing them.
+  return fs.existsSync(path.join(repoRoot, 'repo-manifest.json'));
+}
+
 export function resolveRepoPath(repoRoot: string, refPath: string): string | null {
   const normalized = stripNavigationSuffix(refPath).replace(/^\/+/, '').replace(/\/+$/, '');
   if (!normalized) return null;
@@ -183,6 +188,14 @@ export function resolveRepoPath(repoRoot: string, refPath: string): string | nul
       );
       return fs.existsSync(path.join(repoRoot, snapshotPath)) ? snapshotPath : null;
     }
+    const manifestPath = path.join(
+      'android',
+      'snapshots',
+      workspace.snapshot,
+      'manifest',
+      sourcePath
+    );
+    return fs.existsSync(path.join(repoRoot, manifestPath)) ? manifestPath : null;
   }
 
   const basename = normalized.split('/').pop();
@@ -224,7 +237,7 @@ function resolveGuideRef(repoRoot: string, refPath: string): ResolvedGuideRef {
     repoRoot: targetRoot,
     refPath: parsed.path,
     displayPath: refPath,
-    missingCorpusLabel: fs.existsSync(targetRoot)
+    missingCorpusLabel: hasGuideCorpus(targetRoot)
       ? undefined
       : `${curatedRepo.owner}/${curatedRepo.repo}@${curatedRepo.revision}`,
   };
@@ -541,11 +554,6 @@ export function main(): number {
       checked++;
       continue;
     }
-    if (curatedRepo.contribution && curatedRepo.guideId !== guideId) {
-      console.log(`skip: ${file} (historical guide superseded by community analysis)`);
-      skipped++;
-      continue;
-    }
     if (curatedRepo.revision !== revision) {
       console.error(`\n❌ ${file}:`);
       console.error(`   revision mismatch: ${revision} != ${curatedRepo.revision}`);
@@ -562,8 +570,8 @@ export function main(): number {
     }
 
     const repoRoot = path.join(CORPUS_REPOS_DIR, owner, repo, revision);
-    if (!fs.existsSync(repoRoot)) {
-      console.log(`⚠ skip: ${file} (${repoKey}@${revision} not in corpus/ — not downloaded)`);
+    if (!hasGuideCorpus(repoRoot)) {
+      console.log(`⚠ skip: ${file} (${repoKey}@${revision} has no published corpus snapshot)`);
       skipped++;
       continue;
     }

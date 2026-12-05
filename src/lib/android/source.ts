@@ -157,7 +157,7 @@ export class AndroidWorkspaceSource {
   ) {}
 
   async file(file: string, signal?: AbortSignal): Promise<FileFetchResult> {
-    safeAndroidPath(file);
+    safeAndroidPath(file, { file: true });
     const target = resolveAndroidAlias(this.metadata, file);
     const project = androidProjectForPath(this.metadata, target);
     signal?.throwIfAborted();

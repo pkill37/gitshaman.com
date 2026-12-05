@@ -18,7 +18,7 @@ test.afterAll(() => fixture?.close());
 
 test('Entities draws indexed symbols and only confirmed directed relationships, then opens cited source', async ({
   page,
-}, testInfo) => {
+}) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const requests = await routeCorpusRepository({
@@ -63,7 +63,6 @@ test('Entities draws indexed symbols and only confirmed directed relationships, 
   await expect(
     inspector.getByRole('list', { name: 'Selected entity relationships' })
   ).toContainText('Calls helper');
-  await page.screenshot({ path: `/tmp/gitshaman-entity-graph-${testInfo.project.name}.png` });
   await inspector.getByRole('button', { name: 'Explore connections' }).click();
   await expect(region.locator('.entity-graph-node')).toHaveCount(2);
   await expect(region.locator('.entity-graph-edge')).toHaveCount(1);

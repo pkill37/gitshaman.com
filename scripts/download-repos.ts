@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { generateRepositoryRelationships } from './repository-relationships';
 /**
  * Build-time script to download curated GitHub repositories
  * Uses `git clone` (shallow, single-branch) to fetch repositories
@@ -10,14 +9,21 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawn } from 'child_process';
 import { CURATED_REPOS, type CuratedRepoConfig, toRepoKey } from '../src/lib/curated-repos';
-import { buildAndroidWorkspace } from './android-workspace';
-import { checkAndroidWorkspace } from './check-android-workspace';
+import { inspectRepoCorpusState } from './corpus-state';
+import {
+  writeCorpusManifest,
+  updateCorpusManifest,
+  getCorpusBuildSignature,
+} from './corpus-manifest';
 import { CODE_INDEX_FILE_NAME } from '../src/lib/code-index';
-import { type CodeIndexBuildLogger, type CodeIndexBuildStats } from './code-index-builder';
-import { getCorpusBuildSignature, type CorpusBuildTreeNode } from './corpus-build-signature';
+import { type CodeIndexBuildLogger, type CodeIndexBuildStats } from './native-code-index';
+
+import type { FileNode } from '../src/types';
+export { inspectRepoCorpusState } from './corpus-state';
 import { CORPUS_REPOS_DIR } from './static-asset-paths';
 import { fmtDuration, runPhase } from './tqdm';
-import { selectFiles } from '../packages/cli/src/repository';
+import { corpusRuntime, isMacMetadataPath, positiveIntegerEnv } from './corpus-runtime';
+import { runIndexCommand } from './process-group';
 
 type ScriptOptions = {
   only: string[]; // entries like "owner/repo" or "owner/repo@revision"
@@ -26,22 +32,13 @@ type ScriptOptions = {
   list: boolean;
   reindex: boolean;
   android?: boolean;
-};
-
-export type CorpusState = {
-  staleRepos: string[];
-  totalRepos: number;
+  refresh?: boolean;
 };
 
 type RepoCodeIndexStats = CodeIndexBuildStats & {
   owner: string;
   repo: string;
   revision: string;
-};
-
-type RepoCorpusState = {
-  sourceCurrent: boolean;
-  indexCurrent: boolean;
 };
 
 type CodeIndexRunStats = {
@@ -52,6 +49,17 @@ type CodeIndexRunStats = {
   totalEdgeCount: number;
   totalTruncatedFileCount: number;
   repos: RepoCodeIndexStats[];
+  wallDurationMs?: number;
+  downloadWallDurationMs?: number;
+  failures?: Array<{ owner: string; repo: string; phase: string; error: string }>;
+  downloads?: Array<{
+    owner: string;
+    repo: string;
+    revision: string;
+    durationMs: number;
+    status: string;
+    timings?: Record<string, number>;
+  }>;
 };
 
 type BuildLogger = CodeIndexBuildLogger & {
@@ -60,12 +68,6 @@ type BuildLogger = CodeIndexBuildLogger & {
 };
 
 const REPOS_DIR = CORPUS_REPOS_DIR;
-const TSX_COMMAND = fs.existsSync(path.join(process.cwd(), 'node_modules', '.bin', 'tsx'))
-  ? path.join(process.cwd(), 'node_modules', '.bin', 'tsx')
-  : 'tsx';
-
-const DEFAULT_DOWNLOAD_CONCURRENCY = 6;
-const DEFAULT_CODE_INDEX_CONCURRENCY = Math.min(4, Math.max(1, os.availableParallelism() - 1));
 const DEFAULT_GIT_RETRY_ATTEMPTS = 3;
 const DEFAULT_GIT_RETRY_BASE_DELAY_MS = 2_000;
 
@@ -123,9 +125,15 @@ export function parseArgs(argv: string[]): ScriptOptions {
   let list = false;
   let reindex = false;
   let android = false;
+  let refresh = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? '';
+
+    if (arg === '--refresh') {
+      refresh = true;
+      continue;
+    }
 
     if (arg === '--android') {
       android = true;
@@ -165,7 +173,7 @@ export function parseArgs(argv: string[]): ScriptOptions {
     }
   }
 
-  return { only, skip, depth, list, reindex, android };
+  return { only, skip, depth, list, reindex, android, refresh };
 }
 
 function parseRepoSelector(selector: string): { key: string; branchOverride?: string } {
@@ -241,34 +249,12 @@ async function runCommand(
   });
 }
 
-function readPositiveIntEnv(name: string, fallback: number): number {
-  const rawValue = process.env[name]?.trim();
-  if (!rawValue) {
-    return fallback;
-  }
-
-  const parsed = Number.parseInt(rawValue, 10);
-  if (!Number.isFinite(parsed) || parsed < 1) {
-    throw new Error(`Invalid ${name}: expected a positive integer, received "${rawValue}"`);
-  }
-
-  return parsed;
-}
-
 function getGitRetryAttempts(): number {
-  return readPositiveIntEnv('GIT_DOWNLOAD_RETRY_ATTEMPTS', DEFAULT_GIT_RETRY_ATTEMPTS);
+  return positiveIntegerEnv('GIT_DOWNLOAD_RETRY_ATTEMPTS', DEFAULT_GIT_RETRY_ATTEMPTS);
 }
 
 function getGitRetryBaseDelayMs(): number {
-  return readPositiveIntEnv('GIT_DOWNLOAD_RETRY_BASE_DELAY_MS', DEFAULT_GIT_RETRY_BASE_DELAY_MS);
-}
-
-function getCodeIndexConcurrency(): number {
-  return readPositiveIntEnv('CODE_INDEX_CONCURRENCY', DEFAULT_CODE_INDEX_CONCURRENCY);
-}
-
-function getDownloadConcurrency(): number {
-  return readPositiveIntEnv('REPO_DOWNLOAD_CONCURRENCY', DEFAULT_DOWNLOAD_CONCURRENCY);
+  return positiveIntegerEnv('GIT_DOWNLOAD_RETRY_BASE_DELAY_MS', DEFAULT_GIT_RETRY_BASE_DELAY_MS);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -298,12 +284,12 @@ function summarizeCodeIndexStats(repos: RepoCodeIndexStats[]): CodeIndexRunStats
 }
 
 function writeCodeIndexStats(stats: CodeIndexRunStats): void {
-  const outputPath = process.env.CODE_INDEX_STATS_PATH?.trim();
-  if (!outputPath) {
-    return;
-  }
+  const outputPath =
+    process.env.CODE_INDEX_STATS_PATH?.trim() || path.resolve('.cache/code-index/report.json');
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  fs.writeFileSync(outputPath, `${JSON.stringify(stats, null, 2)}\n`);
+  const temporary = `${outputPath}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, `${JSON.stringify(stats, null, 2)}\n`);
+  fs.renameSync(temporary, outputPath);
 }
 
 async function runWithRetries<T>(
@@ -353,15 +339,29 @@ async function runWithConcurrency(tasks: (() => Promise<void>)[], limit: number)
 }
 
 async function buildCodeIndexInWorker(
-  repoDir: string,
+  prepared: PreparedRepo,
   logger: Pick<BuildLogger, 'log' | 'warn'>
 ): Promise<CodeIndexBuildStats> {
+  const { repoDir, config, reindex, refresh } = prepared;
   const statsPath = path.join(
     os.tmpdir(),
     `explorar-code-index-${process.pid}-${path.basename(path.dirname(repoDir))}-${path.basename(repoDir)}.json`
   );
   try {
-    await runCommand(TSX_COMMAND, ['scripts/code-index-worker.ts', repoDir, statsPath]);
+    const runtime = corpusRuntime();
+    await runIndexCommand({
+      command: process.execPath,
+      args: [
+        '--import',
+        'tsx',
+        fileURLToPath(new URL('./code-index-worker.ts', import.meta.url)),
+        repoDir,
+        statsPath,
+        JSON.stringify({ config, reindex, refresh }),
+      ],
+      timeoutMs: runtime.timeoutMs,
+      log: (message) => console.log(`[${path.basename(path.dirname(repoDir))}] ${message}`),
+    });
     return JSON.parse(fs.readFileSync(statsPath, 'utf8')) as CodeIndexBuildStats;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -383,84 +383,6 @@ async function getLocalSHA(repoDir: string): Promise<string | null> {
     child.on('error', () => resolve(null));
     child.on('close', (code) => resolve(code === 0 ? output.trim() || null : null));
   });
-}
-
-/**
- * Decide whether an existing download is still current.
- *
- * Strategy:
- *   1. No manifest → must download.
- *   2. Manifest missing buildSignature → re-download once to migrate.
- *   3. Manifest buildSignature differs from current build inputs → re-download.
- *
- * This intentionally does not consult the remote repository. The download
- * pipeline is pinned to immutable refs, so freshness is derived from local
- * build inputs only.
- */
-function inspectRepoCorpusState(repoDir: string, config: CuratedRepoConfig): RepoCorpusState {
-  const manifestPath = path.join(repoDir, 'repo-manifest.json');
-  const indexPath = path.join(repoDir, CODE_INDEX_FILE_NAME);
-  if (!fs.existsSync(manifestPath)) {
-    return { sourceCurrent: false, indexCurrent: false };
-  }
-
-  let storedSignature: string | undefined;
-  let manifestTree: CorpusBuildTreeNode[] | undefined;
-  try {
-    const raw = fs.readFileSync(manifestPath, 'utf-8');
-    const manifest = JSON.parse(raw) as { buildSignature?: string; tree?: CorpusBuildTreeNode[] };
-    storedSignature = manifest.buildSignature;
-    manifestTree = manifest.tree;
-  } catch {
-    return { sourceCurrent: false, indexCurrent: false };
-  }
-
-  if (!storedSignature || !Array.isArray(manifestTree)) {
-    return { sourceCurrent: false, indexCurrent: false };
-  }
-
-  const sourceCurrent = storedSignature === getCorpusBuildSignature(config, manifestTree);
-  let engineCurrent = false;
-  try {
-    const engine = JSON.parse(fs.readFileSync(path.join(repoDir, 'engine/manifest.json'), 'utf8'));
-    engineCurrent =
-      engine.version === 2 &&
-      engine.extractor === 'tree-sitter-v2.1' &&
-      !!engine.entities &&
-      engine.signature === storedSignature;
-  } catch {
-    /* A legacy index can be rebuilt without downloading source again. */
-  }
-  return {
-    sourceCurrent,
-    indexCurrent: sourceCurrent && engineCurrent && fs.existsSync(indexPath),
-  };
-}
-
-export async function inspectCorpusState(opts: ScriptOptions): Promise<CorpusState> {
-  const repos = selectRepos(opts);
-
-  const staleRepos: string[] = [];
-  for (const repo of repos) {
-    const repoDir = path.join(REPOS_DIR, repo.owner, repo.repo, repo.revision);
-    const state = inspectRepoCorpusState(repoDir, repo);
-    let androidCurrent = true;
-    if (repo.androidWorkspace && state.sourceCurrent) {
-      try {
-        checkAndroidWorkspace(repo, REPOS_DIR);
-      } catch {
-        androidCurrent = false;
-      }
-    }
-    if (!androidCurrent || !state.sourceCurrent || !state.indexCurrent) {
-      staleRepos.push(`${repo.owner}/${repo.repo}@${repo.revision}`);
-    }
-  }
-
-  return {
-    staleRepos,
-    totalRepos: repos.length,
-  };
 }
 
 function pruneStaleBranchDownloads(repos: CuratedRepoConfig[]): void {
@@ -495,11 +417,8 @@ function pruneStaleBranchDownloads(repos: CuratedRepoConfig[]): void {
  * Clone a repository (single branch, shallow, partial) into a directory.
  * Returns the HEAD commit SHA recorded before .git is removed.
  *
- * Uses partial clone (--filter=blob:none) to reduce download size:
- * - Only downloads tree metadata (directory structure, file names, modes)
- * - Skips actual file contents (blobs)
- * - Reduces size by 80%+ for large repos (linux: 1.2GB → 200MB)
- * - Sufficient since we only need tree structure for the manifest
+ * Fetch a shallow snapshot. Checkout hydrates its blobs, including assets that
+ * will subsequently be pruned; blob filtering does not make this tree-only.
  */
 async function gitCloneShallow(
   config: CuratedRepoConfig,
@@ -511,7 +430,7 @@ async function gitCloneShallow(
   const parentDir = path.dirname(repoDir);
   fs.mkdirSync(parentDir, { recursive: true });
 
-  const repoUrl = config.androidWorkspace?.manifestUrl ?? `https://github.com/${owner}/${repo}.git`;
+  const repoUrl = `https://github.com/${owner}/${repo}.git`;
   const retryAttempts = getGitRetryAttempts();
   const retryBaseDelayMs = getGitRetryBaseDelayMs();
 
@@ -622,47 +541,14 @@ const immediateLogger: BuildLogger = {
   flush() {},
 };
 
-// Full in-memory node (name + path for convenience during build)
-interface FileNode {
-  name: string;
-  path: string;
-  type: 'file' | 'directory';
-  children?: FileNode[];
-}
-
-// Compact node written to manifest – no redundant path/size fields
-interface ManifestNode {
-  name: string;
-  type: 'f' | 'd';
-  children?: ManifestNode[];
-}
-
 /**
- * Walk `dir` and delete files whose extension is in BINARY_EXTENSIONS.
- * Returns counts for the build log.
+ * Build the file tree, optionally pruning binary assets during the same walk.
  */
-function pruneNonTextFiles(dir: string): { removed: number } {
-  let removed = 0;
-  const entries = fs.readdirSync(dir, { withFileTypes: true });
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      removed += pruneNonTextFiles(full).removed;
-    } else {
-      const ext = path.extname(entry.name).toLowerCase();
-      if (BINARY_EXTENSIONS.has(ext)) {
-        fs.rmSync(full);
-        removed++;
-      }
-    }
-  }
-  return { removed };
-}
-
-/**
- * Build file tree structure from directory
- */
-function buildFileTree(dirPath: string, basePath: string = ''): FileNode[] {
+export function buildFileTree(
+  dirPath: string,
+  basePath = '',
+  options: { pruneBinaries?: boolean; onPruned?: () => void } = {}
+): FileNode[] {
   const nodes: FileNode[] = [];
 
   if (!fs.existsSync(dirPath)) {
@@ -679,13 +565,13 @@ function buildFileTree(dirPath: string, basePath: string = ''): FileNode[] {
   });
 
   for (const entry of entries) {
-    if (entry.name === '.git') continue;
+    if (entry.name === '.git' || isMacMetadataPath(entry.name)) continue;
 
     const fullPath = path.join(dirPath, entry.name);
     const relativePath = basePath ? `${basePath}/${entry.name}` : entry.name;
 
     if (entry.isDirectory()) {
-      const children = buildFileTree(fullPath, relativePath);
+      const children = buildFileTree(fullPath, relativePath, options);
       nodes.push({
         name: entry.name,
         path: relativePath,
@@ -693,6 +579,11 @@ function buildFileTree(dirPath: string, basePath: string = ''): FileNode[] {
         children,
       });
     } else {
+      if (options.pruneBinaries && BINARY_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+        fs.rmSync(fullPath);
+        options.onPruned?.();
+        continue;
+      }
       nodes.push({
         name: entry.name,
         path: relativePath,
@@ -720,49 +611,19 @@ function countFileTree(nodes: FileNode[]): { files: number; directories: number 
   return { files, directories };
 }
 
-function toManifestNode(node: FileNode): ManifestNode {
-  const result: ManifestNode = { name: node.name, type: node.type === 'directory' ? 'd' : 'f' };
-  if (node.children) {
-    result.children = node.children.map(toManifestNode);
-  }
-  return result;
-}
-
-/**
- * Write manifest with the current build signature.
- */
-function createManifest(
-  repoDir: string,
-  tree: FileNode[],
-  buildSignature: string,
-  logger: Pick<BuildLogger, 'log'>,
-  config?: CuratedRepoConfig
-): void {
-  const manifestPath = path.join(repoDir, 'repo-manifest.json');
-  const manifest: Record<string, unknown> = {
-    tree: tree.map(toManifestNode),
-    createdAt: new Date().toISOString(),
-    buildSignature,
-    ...(config?.contribution ? { analysis: config.contribution.analysis, community: true } : {}),
-  };
-
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-  logger.log(`   Manifest: ${manifestPath}`);
-}
-
-/**
- * Download and extract a repository
- */
 type PreparedRepo = {
   config: CuratedRepoConfig;
   repoDir: string;
+  timings?: Record<string, number>;
+  reindex?: boolean;
+  refresh?: boolean;
 };
 
 async function prepareRepo(
   config: CuratedRepoConfig,
   depth: number = 1,
   logger: BuildLogger = immediateLogger,
-  options: { reindex?: boolean } = {}
+  options: { reindex?: boolean; refresh?: boolean } = {}
 ): Promise<PreparedRepo | null> {
   const { owner, repo, revision } = config;
   const startedAt = Date.now();
@@ -773,63 +634,52 @@ async function prepareRepo(
     fs.mkdirSync(REPOS_DIR, { recursive: true });
   }
 
-  const corpusState = inspectRepoCorpusState(repoDir, config);
+  const corpusState = await inspectRepoCorpusState(repoDir, config);
+  const refreshAndroid = Boolean(options.refresh && config.androidWorkspace);
+  const timings: Record<string, number> = { inspectMs: Date.now() - startedAt };
   logger.log(
     `   Corpus state: source=${corpusState.sourceCurrent ? 'current' : 'stale/missing'}, index=${
       corpusState.indexCurrent ? 'current' : 'stale/missing'
     }${options.reindex ? ', reindex requested' : ''}`
   );
-  if (corpusState.sourceCurrent && corpusState.indexCurrent && !options.reindex) {
+  if (
+    corpusState.sourceCurrent &&
+    corpusState.indexCurrent &&
+    !options.reindex &&
+    !refreshAndroid
+  ) {
     logger.log(
       `skip: ${owner}/${repo}@${revision} pinned build matches (${fmtDuration(Date.now() - startedAt)})`
     );
     return null;
   }
 
-  if (corpusState.sourceCurrent && (!corpusState.indexCurrent || options.reindex)) {
-    const indexPath = path.join(repoDir, CODE_INDEX_FILE_NAME);
-    if (options.reindex && fs.existsSync(indexPath)) {
-      fs.rmSync(indexPath, { force: true });
-    }
-    logger.log(
-      `   Source current; rebuilding ${options.reindex ? 'fresh' : 'missing'} ${CODE_INDEX_FILE_NAME}`
-    );
-    return { config, repoDir };
+  if (config.androidWorkspace) {
+    // The index worker owns the entire workspace build, including component indexes.
+    return { config, repoDir, timings, ...options };
+  }
+  if (corpusState.sourceCurrent) {
+    updateCorpusManifest(repoDir, config);
+    logger.log(`   Source current; rebuilding ${CODE_INDEX_FILE_NAME}`);
+    return { config, repoDir, timings, ...options };
   }
 
   try {
     await runCommand('git', ['--version']);
 
     logger.log(`   Cloning to: ${repoDir}`);
+    let phaseStarted = Date.now();
     const sha = await gitCloneShallow(config, repoDir, depth, logger);
+    timings.cloneMs = Date.now() - phaseStarted;
     logger.log(`   Clone complete${sha ? ` (${sha.slice(0, 8)})` : ''}`);
 
-    logger.log(`   Pruning unsupported binary assets...`);
-    const { removed } = pruneNonTextFiles(repoDir);
+    logger.log(`   Pruning binary assets and building file tree...`);
+    phaseStarted = Date.now();
+    let removed = 0;
+    const tree = buildFileTree(repoDir, '', { pruneBinaries: true, onPruned: () => removed++ });
     logger.log(`   Pruned ${fmtCount(removed)} binary file(s)`);
-
-    logger.log(`   Building file tree...`);
-    let tree = buildFileTree(repoDir);
-    if (config.contribution) {
-      const flatten = (nodes: FileNode[], prefix = ''): string[] =>
-        nodes.flatMap((node) => {
-          const file = prefix ? `${prefix}/${node.name}` : node.name;
-          return node.type === 'directory' ? flatten(node.children ?? [], file) : [file];
-        });
-      const candidates = flatten(tree);
-      const extraIgnore = path.join(repoDir, '.gitshamanignore');
-      const selected = new Set(
-        selectFiles(
-          candidates,
-          config.contribution.analysis,
-          fs.existsSync(extraIgnore) ? fs.readFileSync(extraIgnore, 'utf8') : ''
-        )
-      );
-      for (const file of candidates)
-        if (!selected.has(file)) fs.rmSync(path.join(repoDir, file), { force: true });
-      tree = buildFileTree(repoDir);
-    }
     const treeCounts = countFileTree(tree);
+    timings.treeMs = Date.now() - phaseStarted;
     logger.log(
       `   File tree built: ${fmtCount(treeCounts.files)} files, ${fmtCount(treeCounts.directories)} directories, ${fmtCount(
         tree.length
@@ -837,10 +687,12 @@ async function prepareRepo(
     );
     const buildSignature = getCorpusBuildSignature(config, tree);
     logger.log(`   Build signature: ${buildSignature.slice(0, 12)}…`);
-    createManifest(repoDir, tree, buildSignature, logger, config);
+    phaseStarted = Date.now();
+    writeCorpusManifest(repoDir, config, tree);
+    timings.manifestMs = Date.now() - phaseStarted;
 
     logger.log(`ready: ${owner}/${repo}@${revision} (${fmtDuration(Date.now() - startedAt)})`);
-    return { config, repoDir };
+    return { config, repoDir, timings };
   } catch (error) {
     if (fs.existsSync(repoDir)) {
       fs.rmSync(repoDir, { recursive: true, force: true });
@@ -855,9 +707,10 @@ async function indexPreparedRepo(
   prepared: PreparedRepo,
   logger: BuildLogger = immediateLogger
 ): Promise<RepoCodeIndexStats> {
-  const { config, repoDir } = prepared;
+  const { config } = prepared;
   try {
-    const codeIndexStats = await buildCodeIndexInWorker(repoDir, logger);
+    // Android component downloads and indexes precede the manifest's own index.
+    const codeIndexStats = await buildCodeIndexInWorker(prepared, logger);
     return {
       ...codeIndexStats,
       owner: config.owner,
@@ -875,52 +728,52 @@ async function indexPreparedRepo(
   }
 }
 
-async function downloadRepo(
-  config: CuratedRepoConfig,
-  depth: number = 1,
-  logger: BuildLogger = immediateLogger
-): Promise<RepoCodeIndexStats | null> {
-  const prepared = await prepareRepo(config, depth, logger);
-  return prepared ? indexPreparedRepo(prepared, logger) : null;
-}
-
-/**
- * Main function
- */
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+export async function syncRepositories(
+  finalRepos: CuratedRepoConfig[],
+  opts: { depth?: number; reindex?: boolean; refresh?: boolean; prune?: boolean } = {}
+): Promise<void> {
+  const runtime = corpusRuntime();
+  const failures: NonNullable<CodeIndexRunStats['failures']> = [];
+  const downloads: NonNullable<CodeIndexRunStats['downloads']> = [];
+  let downloadWallDurationMs = 0;
+  let indexStartedAt = 0;
 
   console.log('Repository download process starting...');
   console.log(`Target directory: ${REPOS_DIR}`);
-  console.log(`Clone mode: --filter=blob:none --single-branch --depth ${opts.depth}`);
-  console.log(`Download concurrency: ${getDownloadConcurrency()}`);
-  console.log(`Code index concurrency: ${getCodeIndexConcurrency()}`);
+  console.log(`Clone mode: --filter=blob:none --single-branch --depth ${opts.depth ?? 1}`);
+  console.log(`Download concurrency: ${runtime.downloadConcurrency}`);
+  console.log(`Code index concurrency: ${runtime.concurrency}`);
+  console.log('Parser mode: serial C99 indexer');
+  console.log(`Index timeout: ${fmtDuration(runtime.timeoutMs)}`);
+  console.log(
+    `Performance report: ${process.env.CODE_INDEX_STATS_PATH?.trim() || path.resolve('.cache/code-index/report.json')}`
+  );
   console.log(`CPU parallelism: ${os.availableParallelism()}`);
   console.log(
     `Retry policy: ${getGitRetryAttempts()} attempt(s) with exponential backoff from ${getGitRetryBaseDelayMs()}ms`
   );
 
-  const finalRepos = selectRepos(opts);
-  if (opts.list) {
-    console.log('\nCurated repos:');
-    for (const r of finalRepos) {
-      console.log(`- ${r.owner}/${r.repo}@${r.revision}`);
-    }
-    return;
-  }
-
   if (!fs.existsSync(REPOS_DIR)) {
     fs.mkdirSync(REPOS_DIR, { recursive: true });
   }
   const codeIndexStats: RepoCodeIndexStats[] = [];
+  const saveReport = () =>
+    writeCodeIndexStats({
+      ...summarizeCodeIndexStats(codeIndexStats),
+      wallDurationMs: indexStartedAt ? Date.now() - indexStartedAt : 0,
+      downloadWallDurationMs,
+      failures,
+      downloads,
+    });
 
-  await runPhase(
-    '🧹 Prune stale branches',
-    () => {
-      pruneStaleBranchDownloads(finalRepos);
-    },
-    `${finalRepos.length} repo targets`
-  );
+  if (opts.prune)
+    await runPhase(
+      '🧹 Prune stale branches',
+      () => {
+        pruneStaleBranchDownloads(finalRepos);
+      },
+      `${finalRepos.length} repo targets`
+    );
 
   console.log('\nFinal curated repo plan:');
   for (const repo of finalRepos) {
@@ -933,33 +786,57 @@ async function main() {
   let skippedRepos = 0;
   let failedRepos = 0;
   const preparedRepos: PreparedRepo[] = [];
+  const downloadStartedAt = Date.now();
   const downloadTasks = finalRepos.map((repo) => async () => {
     const logger = createRepoLogger();
     const repoLabel = fmtRepo(repo);
     const startedAt = Date.now();
+    let status = 'failed';
+    let timings: Record<string, number> | undefined;
     const started = ++startedRepos;
     console.log(
       `   [download ${started}/${finalRepos.length}] start ${repoLabel} (active ${
         startedRepos - completedRepos
-      }/${getDownloadConcurrency()})`
+      }/${runtime.downloadConcurrency})`
     );
     try {
       logger.log(`\nStarting ${repoLabel}`);
-      const prepared = await prepareRepo(repo, opts.depth, logger, { reindex: opts.reindex });
+      const prepared = await prepareRepo(repo, opts.depth, logger, {
+        reindex: opts.reindex,
+        refresh: opts.refresh,
+      });
       if (prepared) {
+        status = 'prepared';
+        timings = prepared.timings;
         preparedRepos.push(prepared);
         changedRepos++;
-        logger.log(`   Download result: source prepared for indexing`);
+        logger.log(
+          repo.androidWorkspace
+            ? '   Android workspace queued for index worker'
+            : '   Download result: source prepared for indexing'
+        );
       } else {
+        status = 'current';
         skippedRepos++;
         logger.log(`   Download result: skipped/current`);
       }
     } catch (error) {
       failedRepos++;
       const message = error instanceof Error ? error.message : String(error);
+      failures.push({ owner: repo.owner, repo: repo.repo, phase: 'download', error: message });
       logger.error(`   Download result: failed (${message})`);
       // Error already logged inside the repo transcript; continue with remaining repos.
     } finally {
+      downloads.push({
+        owner: repo.owner,
+        repo: repo.repo,
+        revision: repo.revision,
+        status,
+        durationMs: Date.now() - startedAt,
+        timings,
+      });
+      downloadWallDurationMs = Date.now() - downloadStartedAt;
+      saveReport();
       logger.flush();
       completedRepos++;
       console.log(
@@ -975,9 +852,9 @@ async function main() {
   await runPhase(
     '📦 Curated repo sync',
     async () => {
-      await runWithConcurrency(downloadTasks, getDownloadConcurrency());
+      await runWithConcurrency(downloadTasks, runtime.downloadConcurrency);
     },
-    `${finalRepos.length} repos @ download concurrency ${getDownloadConcurrency()}`
+    `${finalRepos.length} repos @ download concurrency ${runtime.downloadConcurrency}`
   );
 
   console.log(
@@ -985,7 +862,32 @@ async function main() {
   );
 
   let indexedRepos = 0;
+  let failedIndexes = 0;
   let startedIndexRepos = 0;
+  // Publish small snapshots first in serial mode. Parallel mode starts large
+  // snapshots first to reduce the tail of the worker queue.
+  const manifestSizes = new Map(
+    preparedRepos.map((prepared) => [
+      prepared,
+      fs.existsSync(path.join(prepared.repoDir, 'repo-manifest.json'))
+        ? fs.statSync(path.join(prepared.repoDir, 'repo-manifest.json')).size
+        : 0,
+    ])
+  );
+  preparedRepos.sort((a, b) =>
+    runtime.concurrency === 1
+      ? manifestSizes.get(a)! - manifestSizes.get(b)!
+      : manifestSizes.get(b)! - manifestSizes.get(a)!
+  );
+  if (preparedRepos.length && !process.env.GITSHAMAN_INDEXER?.trim()) {
+    await runIndexCommand({
+      command: process.execPath,
+      args: [fileURLToPath(new URL('./build-engine.mjs', import.meta.url))],
+      timeoutMs: runtime.timeoutMs,
+      log: console.log,
+    });
+  }
+  indexStartedAt = Date.now();
   const indexTasks = preparedRepos.map((prepared) => async () => {
     const logger = createRepoLogger();
     const repoLabel = fmtRepo(prepared.config);
@@ -1001,11 +903,20 @@ async function main() {
           stats.edgeCount
         )} edges, ${fmtDuration(stats.durationMs)}`
       );
-    } catch {
-      // Error is already captured in the repository transcript.
+    } catch (error) {
+      failedIndexes++;
+      const message = error instanceof Error ? error.message : String(error);
+      failures.push({
+        owner: prepared.config.owner,
+        repo: prepared.config.repo,
+        phase: 'index',
+        error: message,
+      });
+      logger.warn(`Index failed: ${message}`);
     } finally {
       logger.flush();
       indexedRepos++;
+      saveReport();
       console.log(
         `   [index ${indexedRepos}/${preparedRepos.length}] done ${repoLabel} in ${fmtDuration(
           Date.now() - startedAt
@@ -1017,27 +928,43 @@ async function main() {
   await runPhase(
     '⚙️ Build code indexes',
     async () => {
-      await runWithConcurrency(indexTasks, getCodeIndexConcurrency());
+      await runWithConcurrency(indexTasks, runtime.concurrency);
     },
-    `${preparedRepos.length} repos @ index concurrency ${getCodeIndexConcurrency()}`
+    `${preparedRepos.length} repos @ index concurrency ${runtime.concurrency}`
   );
 
   const summary = summarizeCodeIndexStats(codeIndexStats);
-  writeCodeIndexStats(summary);
+  saveReport();
+  console.log(
+    `Index elapsed: ${fmtDuration(Date.now() - indexStartedAt)}; ${summary.repoCount} succeeded, ${failedIndexes} failed`
+  );
   if (summary.repoCount > 0) {
     console.log(
-      `\nCode indexing total: ${fmtDuration(summary.totalDurationMs)} across ${summary.repoCount} repo(s), ${summary.totalFileCount} files, ${summary.totalSymbolCount} symbols, ${summary.totalEdgeCount} edges`
+      `\nCode indexing worker time (summed): ${fmtDuration(summary.totalDurationMs)} across ${summary.repoCount} repo(s), ${summary.totalFileCount} files, ${summary.totalSymbolCount} symbols, ${summary.totalEdgeCount} edges`
     );
   } else {
-    console.log('\nCode indexing total: 0s (no repos indexed; corpus cache current)');
+    console.log(
+      `\nNo indexes built (${failedIndexes ? 'index failures' : 'corpus cache current'}).`
+    );
   }
 
-  for (const config of finalRepos.filter((repo) => repo.androidWorkspace)) {
-    await buildAndroidWorkspace(config);
+  if (failures.length) {
+    throw new Error(
+      `Corpus sync failed: ${failedRepos} download(s), ${failedIndexes} index(es). See performance report for details.`
+    );
   }
 
-  generateRepositoryRelationships();
   console.log('\nRepository download process complete.');
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const repos = selectRepos(opts);
+  if (opts.list) {
+    for (const repo of repos) console.log(`${repo.owner}/${repo.repo}@${repo.revision}`);
+    return;
+  }
+  await syncRepositories(repos, { ...opts, prune: true });
 }
 
 import { fileURLToPath } from 'url';
@@ -1049,4 +976,4 @@ if (isMain) {
   });
 }
 
-export { downloadRepo, CURATED_REPOS };
+export { CURATED_REPOS };

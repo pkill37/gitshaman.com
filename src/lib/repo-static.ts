@@ -13,7 +13,7 @@ import {
   getDefaultCuratedRepoSourceMode,
   type CuratedRepoSourceMode,
 } from './curated-content-url';
-import { isCuratedRepo as isConfiguredCuratedRepo } from './curated-repos';
+import { getCuratedRepo, isCuratedRepo as isConfiguredCuratedRepo } from './curated-repos';
 import {
   logFileFetchDebugInfo,
   readRepositoryFileResponse,
@@ -66,6 +66,35 @@ export interface CodeIndexLoadProgress {
   loadedBytes: number;
   totalBytes: number | null;
   source: 'cache' | 'network';
+}
+
+/** Select one source for the whole repository so files and indexes stay consistent. */
+export async function resolveCuratedRepoSourceMode(
+  owner: string,
+  repo: string,
+  revision: string
+): Promise<CuratedRepoSourceMode> {
+  if (
+    getRepositoryDataSource(owner, repo) ||
+    !isConfiguredCuratedRepo(owner, repo) ||
+    getDefaultCuratedRepoSourceMode() === 'local-filesystem'
+  )
+    return 'local-filesystem';
+  try {
+    const config = getCuratedRepo(owner, repo);
+    if (config?.androidWorkspace && revision === config.revision) {
+      if (await getAndroidWorkspaceSource(owner, repo, revision, 'r2-bucket')) return 'r2-bucket';
+      if (await getAndroidWorkspaceSource(owner, repo, revision, 'local-filesystem'))
+        return 'local-filesystem';
+    }
+    const tree = await getTreeStructureFromStatic(owner, repo, revision, {
+      sourceMode: 'r2-bucket',
+    });
+    if (tree !== null) return 'r2-bucket';
+  } catch {
+    // Unavailable or incomplete hosted snapshots fall back to the local corpus.
+  }
+  return 'local-filesystem';
 }
 
 function resolveSourceMode(sourceMode?: CuratedRepoSourceMode): CuratedRepoSourceMode {
@@ -661,7 +690,7 @@ export async function getTreeStructureFromStatic(
           if (response.ok) {
             const manifest = await response.json();
             const rawTree: ManifestNode[] | null = manifest.tree || null;
-            if (!rawTree) return null;
+            if (!Array.isArray(rawTree)) return null;
 
             debugLog('[explorar:manifest-fetch-static] success', {
               owner,

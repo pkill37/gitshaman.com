@@ -9,7 +9,6 @@ import type { RepositoryDataSource } from '../../../src/lib/repository-data-sour
 import type { FileNode } from '../../../src/types';
 import type { Snapshot } from '../src/analysis';
 import type { SearchResult } from '../src/search';
-import type { FileTreeNode } from '../../../scripts/code-index-builder';
 
 export type LocalStatus = {
   snapshot: Snapshot;
@@ -65,8 +64,8 @@ export class LocalRepositorySource implements RepositoryDataSource {
   tree(): Promise<FileNode[]> {
     return (this.treePromise ??= this.request('/api/tree')
       .then((response) => response.json())
-      .then((nodes: FileTreeNode[]) => {
-        const convert = (entries: FileTreeNode[]): FileNode[] =>
+      .then((nodes: FileNode[]) => {
+        const convert = (entries: FileNode[]): FileNode[] =>
           entries.map((node) => ({
             name: node.name,
             path: node.path,
@@ -102,12 +101,7 @@ export class LocalRepositorySource implements RepositoryDataSource {
       )
     ).json();
   }
-  async search(text: string, semantic: boolean, signal: AbortSignal): Promise<SearchResult[]> {
-    return (
-      await this.request(
-        `/api/search?q=${encodeURIComponent(text)}&semantic=${semantic ? 1 : 0}`,
-        signal
-      )
-    ).json();
+  async search(text: string, signal?: AbortSignal): Promise<SearchResult[]> {
+    return (await this.request(`/api/search?q=${encodeURIComponent(text)}`, signal)).json();
   }
 }

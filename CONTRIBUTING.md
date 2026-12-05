@@ -6,19 +6,20 @@ indexed search, cross-references, diagrams, and knowledge checks. Guide content 
 ## Development
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-The development server runs at <http://localhost:3000>. Its preparation step downloads the curated
-repository snapshots used by the local corpus.
+The development server runs at <http://localhost:3000>. Its preparation step generates guide imports and browser
+assets, and links existing corpus sources. Run `npm run corpus:sync` to download and index sources.
 
 Run these checks before submitting changes:
 
 ```bash
-npm run guides:validate  # validate guide markdown, prose, and repository references
-npm run lint             # types, ESLint, Prettier, Markdown, prose, and dependencies
-npm run build            # create the static export in out/
+npm run guides          # validate guide markdown, prose, and metadata
+npm run guides:refs     # also check references against downloaded repository sources
+npm run lint             # types, ESLint, Prettier, Markdown, prose, duplicates, and unused code
+npm run build            # create the static export in out/ without syncing sources
 npm test                 # run prose regression tests and Playwright tests
 ```
 
@@ -26,15 +27,15 @@ Guide prose should read like a calm field manual. Prefer direct verbs such as "o
 "inspect", "compare", and "verify". Avoid hedged instructions such as "you can", "you should",
 "try to", and "you may want to"; write the action itself instead.
 
-`npm run lint:guide-prose` enforces these rules plus `write-good` checks for wordiness, adverbs,
+`npm run lint:guides` enforces these rules plus `write-good` checks for wordiness, adverbs,
 weasel words, repeated words, and cliches. All findings fail the command; no environment variable
-opts out. The check runs in `guides:validate`, `lint`, and production builds.
+opts out. The check runs in `guides`, `lint`, and production builds.
 `npm test` runs its regression tests before Playwright.
 
 The linter reads rendered paragraphs, headings, lists, blockquotes, and table cells across `docs/`,
 including nested directories. Emphasis, link labels, and wrapped lines remain subject to the rules.
 Code blocks, inline code, link destinations, HTML blocks/comments, and document/chapter YAML metadata
-are excluded; `_template.md` is a scaffold rather than a guide. Diagnostics use original file lines
+are excluded. Diagnostics use original file lines
 and columns. An empty guide corpus fails validation.
 
 Passive voice and the opt-in ban on forms of “to be” remain disabled: technical descriptions can
@@ -67,9 +68,9 @@ For an existing guide:
    ``[`function()`](path/file.c:function)`` for a symbol in a known file.
    Backticks alone are plain code: member expressions, version tags, runtime paths,
    and example commands must not become file recommendations or navigation links.
-5. Run `npm run guides:validate`.
+5. Run `npm run guides`, then `npm run guides:refs` to check source references against the local corpus.
 
-Create a new guide from `docs/_template.md` and save it as `docs/<owner>_<repo>.md`. If the
+Use the existing guides in `docs/` as examples and save new guides as `docs/<owner>_<repo>.md`. If the
 repository is new, add its configuration to `src/lib/curated-repos.ts`.
 
 Each guide starts with document frontmatter:
@@ -134,5 +135,4 @@ Use `tsx scripts/download-repos.ts --list` to see available curated repositories
 development server after changing environment variables.
 
 Repository downloads and code indexing run as separate bounded-concurrency phases. Defaults are
-selected from the available CPU count, and can be overridden for benchmarking or constrained
-machines with `REPO_DOWNLOAD_CONCURRENCY` and `CODE_INDEX_CONCURRENCY`.
+selected from the available CPU count, and can be overridden for constrained machines with `REPO_DOWNLOAD_CONCURRENCY` and `CODE_INDEX_CONCURRENCY`.

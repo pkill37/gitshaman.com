@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isMacMetadataPath } from './corpus-runtime';
 
 export type LocalArtifact = { size: number; hash: string };
 export type RemoteArtifact = { size: number; etag: string };
@@ -28,6 +29,9 @@ export async function scanArtifacts(dir: string, cachePath: string, forceHash = 
     for (const entry of await fs.promises.readdir(path.join(dir, relative), {
       withFileTypes: true,
     })) {
+      if (isMacMetadataPath(entry.name)) continue;
+      // Interrupted Android syncs may leave unpublished repo checkouts beside snapshots.
+      if (relative === 'android' && entry.name.startsWith('.work-')) continue;
       const key = relative ? `${relative}/${entry.name}` : entry.name;
       const filename = path.join(dir, key);
       // Match the uploader's --follow-symlinks behavior for files and directories.

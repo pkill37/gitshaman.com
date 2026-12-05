@@ -14,17 +14,10 @@ export type AnalysisSettings = {
 export type Config = {
   version: 1;
   analysis: AnalysisSettings;
-  embeddings: {
-    provider: 'ollama' | 'openrouter';
-    model: string;
-    endpoint: string;
-    apiKeyEnv?: string;
-  };
 };
 export const DEFAULT_CONFIG: Config = {
   version: 1,
   analysis: { exclude: [], languages: [], enrichment: 'off' },
-  embeddings: { provider: 'ollama', model: 'embeddinggemma', endpoint: 'http://127.0.0.1:11434' },
 };
 export const sha256 = (value: string | Buffer): string =>
   crypto.createHash('sha256').update(value).digest('hex');
@@ -75,41 +68,13 @@ export function readConfig(root: string): Config {
     !config.analysis.exclude.every((x) => typeof x === 'string') ||
     !Array.isArray(config.analysis.languages) ||
     !config.analysis.languages.every((x) => typeof x === 'string') ||
-    !['auto', 'off'].includes(config.analysis.enrichment) ||
-    !config.embeddings ||
-    !['ollama', 'openrouter'].includes(config.embeddings.provider) ||
-    typeof config.embeddings.model !== 'string' ||
-    !config.embeddings.model.trim() ||
-    typeof config.embeddings.endpoint !== 'string'
+    !['auto', 'off'].includes(config.analysis.enrichment)
   ) {
-    throw new Error('Invalid gitshaman.json. Expected version 1 analysis and embeddings settings.');
+    throw new Error('Invalid gitshaman.json. Expected version 1 analysis settings.');
   }
-  let endpoint: URL;
-  try {
-    endpoint = new URL(config.embeddings.endpoint);
-  } catch {
-    throw new Error('Embedding endpoint must be a valid HTTP(S) URL.');
-  }
-  if (
-    !['http:', 'https:'].includes(endpoint.protocol) ||
-    endpoint.username ||
-    endpoint.password ||
-    endpoint.search ||
-    endpoint.hash
-  ) {
-    throw new Error(
-      'Embedding endpoint must be an HTTP(S) URL without credentials, query, or fragment.'
-    );
-  }
-  if (
-    config.embeddings.apiKeyEnv !== undefined &&
-    (typeof config.embeddings.apiKeyEnv !== 'string' ||
-      !/^[A-Z_][A-Z0-9_]*$/.test(config.embeddings.apiKeyEnv))
-  ) {
-    throw new Error('apiKeyEnv must name an environment variable.');
-  }
-  return config;
+  return { version: config.version, analysis: config.analysis };
 }
+
 export function initialize(root: string): { root: string; initialized: true } {
   fs.mkdirSync(path.join(root, STATE), { recursive: true });
   const configPath = path.join(root, 'gitshaman.json');
@@ -186,7 +151,7 @@ const LANGUAGE: Record<string, string> = {
   '.php': 'php',
   '.md': 'markdown',
 };
-export function language(file: string): string {
+function language(file: string): string {
   return LANGUAGE[path.extname(file).toLowerCase()] ?? 'plaintext';
 }
 export function selectFiles(

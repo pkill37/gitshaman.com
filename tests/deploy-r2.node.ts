@@ -3,12 +3,9 @@ import { expect } from '@playwright/test';
 
 import { CODE_INDEX_VERSION } from '@/lib/code-index';
 import { CURATED_REPOS } from '@/lib/curated-repos';
-import { getCorpusBuildSignature } from '../scripts/corpus-build-signature';
+import { getCorpusBuildSignature } from '../scripts/corpus-manifest';
 import {
   buildRepoBucketPrefix,
-  buildRepoCodeIndexKey,
-  buildRepoManifestKey,
-  buildRepoRequiredArtifactKeys,
   buildCanonicalDeploymentPayload,
   computeDeploymentSignature,
 } from '../scripts/deploy-r2';
@@ -19,16 +16,6 @@ describe('R2 deploy', () => {
       expect(buildRepoBucketPrefix('explorar-repos', repo)).toBe(
         `s3://explorar-repos/repos/${repo.owner}/${repo.repo}/${repo.revision}/`
       );
-      expect(buildRepoManifestKey(repo)).toBe(
-        `repos/${repo.owner}/${repo.repo}/${repo.revision}/repo-manifest.json`
-      );
-      expect(buildRepoCodeIndexKey(repo)).toBe(
-        `repos/${repo.owner}/${repo.repo}/${repo.revision}/code-index.sqlite`
-      );
-      expect(buildRepoRequiredArtifactKeys(repo)).toEqual([
-        `repos/${repo.owner}/${repo.repo}/${repo.revision}/repo-manifest.json`,
-        `repos/${repo.owner}/${repo.repo}/${repo.revision}/code-index.sqlite`,
-      ]);
     }
   });
 

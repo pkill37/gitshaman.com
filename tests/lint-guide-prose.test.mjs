@@ -8,7 +8,7 @@ import { lintMarkdown } from '../scripts/lint-guide-prose.ts';
 
 const lint = (markdown) => lintMarkdown('fixture.md', markdown);
 const script = resolve('scripts/lint-guide-prose.ts');
-const tsx = resolve('node_modules/tsx/dist/cli.mjs');
+const tsx = resolve('node_modules/tsx/dist/loader.mjs');
 
 for (const phrase of [
   'You can inspect the file.',
@@ -166,7 +166,7 @@ function runFixture(t, files, env = {}) {
     mkdirSync(resolve(path, '..'), { recursive: true });
     writeFileSync(path, markdown);
   }
-  return spawnSync(process.execPath, [tsx, script], {
+  return spawnSync(process.execPath, ['--import', tsx, script], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, ...env },
@@ -183,10 +183,9 @@ test('CLI rejects violations in nested guides, even with the old opt-out variabl
   assert.match(result.stdout, /docs\/nested\/fixture.md:1:12/);
 });
 
-test('CLI accepts clean guides and excludes templates', (t) => {
+test('CLI accepts clean guides', (t) => {
   const result = runFixture(t, {
     'fixture.md': 'Open the file.',
-    '_template.md': 'You can inspect.',
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Validated 1 guide files/);
@@ -200,16 +199,20 @@ test('CLI fails closed on an empty corpus', (t) => {
 
 test('guide validation and the build include prose linting', () => {
   const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'));
-  assert.match(scripts.guides, /&& npm run lint:guide-prose &&/);
-  assert.match(scripts.lint, /&& npm run lint:guide-prose &&/);
-  assert.match(
-    readFileSync('scripts/build.ts', 'utf8'),
-    /args: \['scripts\/lint-guide-prose.ts'\]/
-  );
+  assert.match(scripts.guides, /&& npm run lint:guides &&/);
+  assert.match(scripts.lint, /&& npm run lint:guides &&/);
+  assert.match(scripts['lint:guides'], /scripts\/lint-guide-prose\.ts/);
+  assert.doesNotMatch(scripts.guides, /check-guide-refs/);
+  assert.match(scripts['guides:refs'], /npm run guides && .*scripts\/check-guide-refs\.ts/);
+  assert.match(readFileSync('scripts/build.ts', 'utf8'), /args: \['run', 'guides'\]/);
+  for (const [name, command] of Object.entries(scripts)) {
+    for (const [, target] of command.matchAll(/\bnpm run ([\w:-]+)/g))
+      assert.ok(scripts[target], `${name} references missing npm script ${target}`);
+  }
 });
 
 test('checked-in guide corpus passes the strict CLI', () => {
-  const result = spawnSync(process.execPath, [tsx, script], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['--import', tsx, script], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /Validated \d+ guide files/);
 });

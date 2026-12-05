@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       [
-        'crates/**',
+        'indexer/**',
         'packages/engine/**',
         'packages/cli/**',
         'src/**',
@@ -12,8 +12,6 @@ on:
         'package-lock.json',
         'tsconfig.json',
         'scripts/**',
-        'Cargo*',
-        'rust-toolchain.toml',
         '.github/workflows/engine.yml',
       ]
   workflow_dispatch:
@@ -33,8 +31,6 @@ jobs:
             platform: darwin-arm64
           - runner: macos-15-intel
             platform: darwin-x64
-          - runner: windows-2022
-            platform: win32-x64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -43,11 +39,10 @@ jobs:
         with:
           node-version: '22.22.2'
           cache: npm
-      - run: rustup show
       - run: npm ci
       - run: npm run engine:test
       - run: npm run cli:build
-      - run: node --import tsx --test tests/engine.node.ts tests/engine-protocol.node.ts
+      - run: node --import tsx --test tests/engine.node.ts tests/engine-watch.node.ts
       - run: node scripts/package-engine.mjs
       - uses: actions/upload-artifact@v6
         with:

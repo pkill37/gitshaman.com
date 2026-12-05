@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { inspectRepoCorpusState, checkAndroidWorkspace } from '../scripts/corpus-state';
+import { CODE_INDEX_VERSION, type LoadedCodeIndex } from '../src/lib/code-index';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { resolveAndroidManifest } from '../scripts/android-manifest';
-import { checkAndroidWorkspace } from '../scripts/check-android-workspace';
+import { parseRepoManifest } from '../scripts/android-manifest';
+import { androidRepoFixture, repoManifestFixture } from './helpers/android-repo';
+import { syncAndroidRepo } from '../scripts/android-repo';
+
 import { buildAndroidWorkspace } from '../scripts/android-workspace';
 import {
-  ANDROID_CORE_PROJECTS,
   androidSourceTree,
   resolveAndroidAlias,
   androidUpstreamUrl,
@@ -17,12 +21,28 @@ import {
 import { AndroidWorkspaceSource, getAndroidWorkspaceSource } from '../src/lib/android/source';
 import { fetchRepositoryFile } from '../src/lib/github-api';
 import { CURATED_REPOS, type CuratedRepoConfig } from '../src/lib/curated-repos';
-import type { LoadedCodeIndex } from '../src/lib/code-index';
 
 const sha = 'a'.repeat(40);
 const manifest = `<manifest><remote name="github" fetch=".."/><default remote="github" revision="refs/heads/release"/><project path="frameworks/base" name="example/base"><linkfile src="main.ts" dest="main.ts"/></project><include name="extra.xml"/></manifest>`;
 const extra = `<manifest><project path="system/core" name="example/core" revision="v1"/></manifest>`;
-const read = async (file: string) => ({ 'default.xml': manifest, 'extra.xml': extra })[file]!;
+const projects = [
+  {
+    path: 'frameworks/base',
+    name: 'example/base',
+    url: 'https://source.example/example/base',
+    revision: 'refs/heads/release',
+    commit: sha,
+    mappings: [{ kind: 'linkfile' as const, src: 'main.ts', dest: 'main.ts' }],
+  },
+  {
+    path: 'system/core',
+    name: 'example/core',
+    url: 'https://source.example/example/core',
+    revision: 'v1',
+    commit: sha,
+    mappings: [],
+  },
+];
 
 test('missing Android snapshots explain platform failures and retry after publication', async (t) => {
   const config = CURATED_REPOS.find((entry) => entry.owner === 'LineageOS')!;
@@ -65,72 +85,110 @@ test('missing Android snapshots explain platform failures and retry after public
   assert.equal(requests.length, 2, 'a missing pointer is not cached for the rest of the session');
 });
 
-test('Android manifests resolve includes, relative remotes, inherited revisions, extension and removal', async () => {
-  const projects = await resolveAndroidManifest(
-    async (file) =>
-      file === 'default.xml'
-        ? manifest.replace(
-            '</manifest>',
-            '<extend-project name="example/core" revision="v2"/><remove-project name="example/base"/></manifest>'
-          )
-        : extra,
-    'https://github.com/example/manifest'
+test('repo sync fetches only configured core projects and retains their locked commits', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'android-core-selection-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const config = {
+    ...CURATED_REPOS.find((entry) => entry.androidWorkspace)!,
+    androidWorkspace: { projects: ['frameworks/base'] },
+  };
+  const checkout = path.join(root, 'checkout');
+  const result = await syncAndroidRepo(
+    config,
+    checkout,
+    root,
+    {
+      version: 1,
+      owner: config.owner,
+      repo: config.repo,
+      manifestCommit: config.revision,
+      projects,
+    },
+    androidRepoFixture({
+      projects,
+      sync: async () => {
+        const exclusions = fs.readFileSync(
+          path.join(checkout, '.repo/local_manifests/gitshaman-exclude.xml'),
+          'utf8'
+        );
+        assert.match(exclusions, /path="system\/core"/);
+        assert.doesNotMatch(exclusions, /path="frameworks\/base"/);
+        const pins = fs.readFileSync(
+          path.join(checkout, '.repo/local_manifests/gitshaman-lock.xml'),
+          'utf8'
+        );
+        assert.match(pins, /path="frameworks\/base"/);
+        assert.doesNotMatch(pins, /path="system\/core"/);
+      },
+    })
   );
-  assert.equal(projects.length, 1);
-  assert.equal(projects[0].url, 'https://github.com/example/core');
-  assert.equal(projects[0].revision, 'v2');
-  const inherited = await resolveAndroidManifest(read, 'https://github.com/example/manifest');
-  assert.equal(inherited[0].revision, 'refs/heads/release');
+  assert.deepEqual(result, [projects[0]]);
 });
 
-test('Android manifests reject cycles, entities, conflicting projects and unsafe paths', async () => {
-  await assert.rejects(
-    resolveAndroidManifest(
-      async () => '<manifest><include name="default.xml"/></manifest>',
-      'https://example.com/manifest'
-    ),
-    /cycle/
+test('repo manifest exports supply project metadata and pinned revisions', () => {
+  const resolved = parseRepoManifest(
+    repoManifestFixture(projects),
+    'https://source.example/manifest'
   );
-  await assert.rejects(
-    resolveAndroidManifest(
-      async () => '<!DOCTYPE manifest><manifest/>',
-      'https://example.com/manifest'
-    ),
-    /entities/
+  assert.deepEqual(
+    resolved,
+    projects.map(({ commit: _commit, ...project }) => project)
+  );
+  assert.ok(
+    parseRepoManifest(repoManifestFixture(projects, true), 'https://source.example/manifest').every(
+      (project) => project.revision === sha
+    )
+  );
+});
+
+test('raw manifest resolution belongs to repo, and exported paths must be safe', () => {
+  assert.throws(
+    () => parseRepoManifest(manifest, 'https://source.example/manifest'),
+    /resolved export/
+  );
+  assert.throws(
+    () => parseRepoManifest('<!DOCTYPE manifest><manifest/>', 'https://source.example'),
+    /Invalid/
   );
   for (const value of ['../escape', '/root', 'a/../b', 'a\\b', 'a//b'])
+    for (const options of [{}, { file: true }])
+      assert.throws(() => safeAndroidPath(value, options));
+  for (const value of ['test?.properties', 'test#.properties', 'test:.properties']) {
     assert.throws(() => safeAndroidPath(value));
-  await assert.rejects(
-    resolveAndroidManifest(
-      async () =>
-        '<manifest><project name="a" path="same"/><project name="b" path="same"/></manifest>',
-      'https://example.com/manifest'
-    ),
+    assert.equal(safeAndroidPath(value, { file: true }), value);
+  }
+  assert.throws(
+    () =>
+      parseRepoManifest(repoManifestFixture([projects[0], projects[0]]), 'https://source.example'),
     /Duplicate/
   );
 });
 
-test('curated manifests select all required core paths and upstream remotes', async () => {
-  for (const config of CURATED_REPOS.filter((entry) => entry.androidWorkspace)) {
-    const root = path.join('repos', config.owner, config.repo, config.revision);
-    if (!fs.existsSync(root)) continue;
-    const projects = await resolveAndroidManifest(
-      async (file) => fs.readFileSync(path.join(root, file), 'utf8'),
-      config.androidWorkspace!.manifestUrl ?? `https://github.com/${config.owner}/${config.repo}`
-    );
-    for (const mount of config.androidWorkspace!.projects)
-      assert.ok(
-        projects.some((entry) => entry.path === mount),
-        mount
-      );
-    assert.ok(
-      ANDROID_CORE_PROJECTS.every((mount) => config.androidWorkspace!.projects.includes(mount))
-    );
+test('Android source file URLs encode reserved characters in repository filenames', async (t) => {
+  const config = CURATED_REPOS.find((entry) => entry.androidWorkspace)!;
+  const source = new AndroidWorkspaceSource(
+    {
+      version: 1,
+      owner: config.owner,
+      repo: config.repo,
+      manifestCommit: config.revision,
+      snapshot: 'a'.repeat(64),
+      projects: [],
+      aliases: [],
+      manifestTree: [],
+    },
+    'https://source.example/android'
+  );
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    requests.push(url);
+    return new Response('reserved filename content');
+  });
+  for (const file of ['test?.properties', 'test#.properties', 'test:.properties']) {
+    assert.equal((await source.file(file)).content, 'reserved filename content');
     assert.equal(
-      projects.find((entry) => entry.path === 'frameworks/base')!.url,
-      config.androidWorkspace!.manifestUrl
-        ? 'https://android.googlesource.com/platform/frameworks/base'
-        : `https://github.com/${config.owner}/${config.owner === 'LineageOS' ? 'android_frameworks_base' : 'platform_frameworks_base'}`
+      requests.at(-1),
+      `https://source.example/android/snapshots/${'a'.repeat(64)}/manifest/${encodeURIComponent(file)}`
     );
   }
 });
@@ -156,25 +214,91 @@ test('workspace snapshots pin revisions, merge paths, bound index lifetime and p
     fs.writeFileSync(path.join(root, 'README.md'), 'Manifest documentation');
     fs.writeFileSync(path.join(root, 'default.xml'), manifest);
     fs.writeFileSync(path.join(root, 'extra.xml'), extra);
-    const revisions: string[] = [];
-    const checkout = async (_url: string, revision: string, dest: string) => {
-      revisions.push(revision);
-      fs.mkdirSync(dest, { recursive: true });
-      fs.writeFileSync(
-        path.join(dest, 'main.ts'),
-        'export function sharedSymbol() { return 1; }\nsharedSymbol();\n'
-      );
-      fs.writeFileSync(
-        path.join(dest, 'AndroidType.java'),
-        '// class Commented {}\npublic final class AndroidType {}\n'
-      );
-      fs.symlinkSync('/etc/passwd', path.join(dest, 'escape'));
-      return sha;
-    };
-    const workspace = await buildAndroidWorkspace(config, { corpusRoot, lockRoot, checkout });
+    // Simulate an existing core-only lock. The included project must still be
+    // downloaded, and the original core commit must remain pinned.
+    fs.mkdirSync(lockRoot, { recursive: true });
+    const resolved = projects;
+    fs.writeFileSync(
+      path.join(lockRoot, `${config.id}.json`),
+      JSON.stringify({
+        version: 1,
+        owner: config.owner,
+        repo: config.repo,
+        manifestCommit: sha,
+        projects: [{ ...resolved[0], commit: sha }],
+      })
+    );
+    const commands: string[] = [];
+    const sourceInodes: number[] = [];
+    let syncCalls = 0;
+    const runRepo = androidRepoFixture({
+      projects,
+      manifestFiles: {
+        'default.xml': manifest,
+        'extra.xml': extra,
+        'README.md': 'Manifest documentation',
+      },
+      events: commands,
+      sync: async (cwd) => {
+        syncCalls++;
+        assert.ok(cwd.startsWith(path.join(root, 'android', '.work-')));
+        assert.match(
+          fs.readFileSync(path.join(cwd, '.repo', 'local_manifests', 'gitshaman-lock.xml'), 'utf8'),
+          new RegExp(sha)
+        );
+        for (const project of projects) {
+          const dest = path.join(cwd, project.path);
+          fs.mkdirSync(dest, { recursive: true });
+          fs.writeFileSync(
+            path.join(dest, 'main.ts'),
+            'export function sharedSymbol() { return 1; }\nsharedSymbol();\n'
+          );
+          fs.writeFileSync(
+            path.join(dest, 'AndroidType.java'),
+            '// class Commented {}\npublic final class AndroidType {}\n'
+          );
+          fs.symlinkSync('/etc/passwd', path.join(dest, 'escape'));
+          fs.writeFileSync(path.join(dest, '.git'), 'gitdir: unused');
+          fs.writeFileSync(path.join(dest, 'binary'), Buffer.from([1, 0, 2]));
+          fs.writeFileSync(path.join(dest, 'large'), Buffer.alloc(2 * 1024 * 1024 + 1, 65));
+          sourceInodes.push(fs.statSync(path.join(dest, 'main.ts')).ino);
+        }
+        assert.ok(
+          !fs.existsSync(path.join(cwd, '..', 'snapshot', 'projects')),
+          'indexing waits for repo sync'
+        );
+      },
+    });
+    const workspace = await buildAndroidWorkspace(config, { corpusRoot, lockRoot, runRepo });
     assert.ok(workspace.manifestTree.some((entry) => entry.name === 'README.md'));
     assert.equal(workspace.projects.length, 2);
-    assert.equal(checkAndroidWorkspace(config, corpusRoot).snapshot, workspace.snapshot);
+    assert.equal(syncCalls, 1);
+    assert.deepEqual(
+      commands.map((command) => command.split(' ')[0]),
+      ['init', 'manifest', 'sync', 'manifest']
+    );
+    assert.match(commands[0], /--groups=all/);
+    assert.match(commands[0], /--platform=all/);
+    assert.match(commands[0], /--depth=1/);
+    assert.match(commands[0], /--manifest-depth=1/);
+    assert.match(commands[0], /--no-tags/);
+    assert.match(commands[2], /--no-manifest-update/);
+    assert.match(commands[2], /--detach/);
+    assert.match(commands[2], /--prune/);
+    assert.match(commands[2], /--no-tags/);
+    assert.match(commands[3], /manifest -r/);
+    assert.equal(
+      JSON.parse(fs.readFileSync(path.join(lockRoot, `${config.id}.json`), 'utf8')).projects.length,
+      2
+    );
+    assert.equal((await checkAndroidWorkspace(config, corpusRoot)).snapshot, workspace.snapshot);
+    await assert.rejects(
+      checkAndroidWorkspace(
+        { ...config, androidWorkspace: { projects: ['frameworks/base'] } },
+        corpusRoot
+      ),
+      /Incomplete Android coverage/
+    );
     assert.deepEqual(
       androidSourceTree(workspace).map((node) => node.name),
       ['frameworks', 'system', 'main.ts']
@@ -185,6 +309,24 @@ test('workspace snapshots pin revisions, merge paths, bound index lifetime and p
       `https://source.example/example/base/blob/${sha}/main.ts#L2`
     );
     const artifactRoot = path.join(root, 'android', 'snapshots', workspace.snapshot);
+    for (const [index, project] of workspace.projects.entries()) {
+      const source = path.join(artifactRoot, 'projects', project.id, 'tree', project.path);
+      assert.equal(
+        fs.statSync(path.join(source, 'main.ts')).ino,
+        sourceInodes[index],
+        'sources are published by rename without copying'
+      );
+      for (const excluded of ['.git', 'binary', 'large'])
+        assert.ok(!fs.existsSync(path.join(source, excluded)));
+    }
+    const pointerPath = path.join(root, 'android', 'workspace.json');
+    const fullPointer = fs.readFileSync(pointerPath, 'utf8');
+    fs.writeFileSync(
+      pointerPath,
+      JSON.stringify({ ...workspace, projects: workspace.projects.slice(0, 1) })
+    );
+    await assert.rejects(checkAndroidWorkspace(config, corpusRoot), /Incomplete Android coverage/);
+    fs.writeFileSync(pointerPath, fullPointer);
     let manifestFetches = 0;
     t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
       const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -280,21 +422,125 @@ test('workspace snapshots pin revisions, merge paths, bound index lifetime and p
     controller.abort();
     await assert.rejects(source.search('sharedSymbol', undefined, controller.signal));
     assert.equal((await source.search('sharedSymbol')).length, 2);
-    await buildAndroidWorkspace(config, { corpusRoot, lockRoot, checkout });
-    assert.equal(revisions.length, 2, 'unchanged locks reuse the snapshot');
+    await buildAndroidWorkspace(config, { corpusRoot, lockRoot, runRepo });
+    assert.equal(syncCalls, 1, 'unchanged locks reuse the snapshot without invoking repo');
+    const changedLock = JSON.parse(
+      fs.readFileSync(path.join(lockRoot, `${config.id}.json`), 'utf8')
+    );
+    changedLock.projects[0].commit = 'b'.repeat(40);
+    await assert.rejects(
+      checkAndroidWorkspace(config, corpusRoot, { indexes: false, lock: changedLock }),
+      /Android project locks changed/
+    );
+    const projectDirectory = path.join(
+      root,
+      'android',
+      'snapshots',
+      workspace.snapshot,
+      'projects',
+      workspace.projects[0].id
+    );
+    const projectDatabase = path.join(projectDirectory, 'code-index.sqlite');
+    const inode = fs.statSync(projectDatabase).ino;
+    await buildAndroidWorkspace(config, { corpusRoot, lockRoot, runRepo, reindex: true });
+    assert.notEqual(fs.statSync(projectDatabase).ino, inode, 'reindex rebuilds component indexes');
+    assert.equal(syncCalls, 1, 'reindex preserves pinned sources without a repo checkout');
+    const db = new Database(projectDatabase);
+    db.prepare('UPDATE Metadata SET Version = ?').run(CODE_INDEX_VERSION - 1);
+    db.close();
+    await assert.rejects(checkAndroidWorkspace(config, corpusRoot), /Stale SQLite index/);
+    await buildAndroidWorkspace(config, { corpusRoot, lockRoot, runRepo });
+    await checkAndroidWorkspace(config, corpusRoot);
+    assert.equal(syncCalls, 1, 'stale indexes rebuild from retained source trees');
+    const manifestPath = path.join(projectDirectory, 'engine', 'manifest.json');
+    const engineManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    fs.rmSync(
+      path.join(
+        projectDirectory,
+        'engine',
+        'packs',
+        (Object.values(engineManifest.packs)[0] as { data: string }).data
+      )
+    );
+    await assert.rejects(checkAndroidWorkspace(config, corpusRoot), /Missing engine pack/);
+    await buildAndroidWorkspace(config, { corpusRoot, lockRoot, runRepo });
+    assert.equal(syncCalls, 1, 'missing packs never require downloading sources');
+    // Exercise the same worker request used by the shared sync pipeline. No repo
+    // runner is available in this child: it must reuse the existing source trees.
+    const childLocks = path.join(temporary, 'src/curated/android-locks');
+    fs.mkdirSync(childLocks, { recursive: true });
+    fs.copyFileSync(
+      path.join(lockRoot, `${config.id}.json`),
+      path.join(childLocks, `${config.id}.json`)
+    );
+    const worker = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        path.resolve('node_modules/tsx/dist/loader.mjs'),
+        path.resolve('scripts/code-index-worker.ts'),
+        root,
+        path.join(temporary, 'worker-stats.json'),
+        JSON.stringify({ config, reindex: true }),
+      ],
+      {
+        cwd: temporary,
+        encoding: 'utf8',
+        timeout: 30000,
+        env: {
+          ...process.env,
+          TSX_TSCONFIG_PATH: path.resolve('tsconfig.json'),
+          EXPLORAR_SKIP_SEMANTIC_ENRICHMENT: '1',
+        },
+      }
+    );
+    assert.equal(worker.status, 0, worker.stdout + worker.stderr);
+    assert.doesNotMatch(worker.stdout, /repo init and repo sync/);
+    const manifestIndex = new Database(path.join(root, 'code-index.sqlite'), { readonly: true });
+    try {
+      assert.equal(manifestIndex.prepare('SELECT FileCount FROM Metadata').get()?.FileCount, 3);
+      assert.match(
+        String(
+          manifestIndex
+            .prepare(
+              "SELECT Content FROM FileSearch JOIN Files ON Files.Id = FileSearch.rowid WHERE Files.Path = 'README.md'"
+            )
+            .get()?.Content
+        ),
+        /Manifest documentation/
+      );
+    } finally {
+      manifestIndex.close();
+    }
+    assert.deepEqual(await inspectRepoCorpusState(root, config), {
+      sourceCurrent: true,
+      indexCurrent: true,
+    });
+
     const pointer = fs.readFileSync(path.join(root, 'android', 'workspace.json'), 'utf8');
     await assert.rejects(
       buildAndroidWorkspace(config, {
         corpusRoot,
         lockRoot,
         refresh: true,
-        checkout: async () => {
-          throw new Error('network failure');
-        },
+        runRepo: androidRepoFixture({
+          projects,
+          sync: async (cwd) => {
+            fs.mkdirSync(path.join(cwd, projects[0].path), { recursive: true });
+            assert.ok(
+              !fs.existsSync(path.join(cwd, '..', 'snapshot', 'projects')),
+              'failed repo sync never starts indexing'
+            );
+            throw new Error('network failure');
+          },
+        }),
       }),
       /network failure/
     );
     assert.equal(fs.readFileSync(path.join(root, 'android', 'workspace.json'), 'utf8'), pointer);
+    assert.ok(
+      !fs.readdirSync(path.join(root, 'android')).some((name) => name.startsWith('.work-'))
+    );
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
   }

@@ -243,10 +243,7 @@ export function formatDiagnostics(diagnostics: GuideProseDiagnostic[]) {
 export function run() {
   const docsDir = join(process.cwd(), 'docs');
   const files = readdirSync(docsDir, { recursive: true })
-    .filter(
-      (file): file is string =>
-        typeof file === 'string' && file.endsWith('.md') && !/(^|[/\\])_template\.md$/.test(file)
-    )
+    .filter((file): file is string => typeof file === 'string' && file.endsWith('.md'))
     .sort();
   if (files.length === 0) {
     console.error('No guide Markdown files found in docs/.');

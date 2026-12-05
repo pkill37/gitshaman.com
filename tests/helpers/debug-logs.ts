@@ -12,7 +12,7 @@ export async function resetDebugLogs(page: Page): Promise<void> {
   });
 }
 
-export async function readDebugLogs(page: Page): Promise<DebugEntry[]> {
+async function readDebugLogs(page: Page): Promise<DebugEntry[]> {
   return page.evaluate(() => (window.__explorarDebugLogs ?? []) as DebugEntry[]);
 }
 

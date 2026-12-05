@@ -6,11 +6,10 @@ import { test } from 'node:test';
 import { analyze, currentGeneration, freshness } from '../packages/cli/src/analysis';
 import { parseCommandLine } from '../packages/cli/src/arguments';
 import { queryRepository } from '../packages/cli/src/query';
-import { callTool } from '../packages/cli/src/mcp';
 import { serveWorkspace } from '../packages/cli/src/server';
 import { cliFixture } from './helpers/cli-fixture';
 
-test('query arguments enforce mode, scope, token budget, and embedding flag boundaries', () => {
+test('query arguments enforce supported modes, scope, and token budgets', () => {
   for (const args of [
     ['query'],
     ['query', '   '],
@@ -18,7 +17,10 @@ test('query arguments enforce mode, scope, token budget, and embedding flag boun
     ['query', 'token', '--mode', 'unknown'],
     ['query', 'token', '--scope', '../outside'],
     ['query', 'token', '--scope', '/absolute'],
-    ['analyze', '--no-embed', '--with-embeddings'],
+    ['query', 'token', '--mode', 'hybrid'],
+    ['embed'],
+    ['analyze', '--with-embeddings'],
+    ['analyze', '--no-embed'],
     ...['0', '-1', '1.5', '65537', 'NaN', 'Infinity', '1e3', '0x10', ''].map((budget) => [
       'query',
       'token',
@@ -31,15 +33,7 @@ test('query arguments enforce mode, scope, token budget, and embedding flag boun
     const parsed = parseCommandLine(['query', 'token', '--max-tokens', budget]);
     assert.equal(parsed.values['max-tokens'], budget);
   }
-  for (const mode of [
-    'structural',
-    'hybrid',
-    'entities',
-    'definition',
-    'references',
-    'callers',
-    'callees',
-  ]) {
+  for (const mode of ['structural', 'entities', 'definition', 'references', 'callers', 'callees']) {
     assert.equal(parseCommandLine(['query', 'token', '--mode', mode]).values.mode, mode);
   }
 });
@@ -47,7 +41,7 @@ test('query arguments enforce mode, scope, token budget, and embedding flag boun
 test('CLI analysis publishes renames and deletions while preserving previous generations', async (t) => {
   const root = cliFixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const initial = await analyze(root, { noEmbed: true });
+  const initial = await analyze(root);
   const previous = currentGeneration(root);
   fs.renameSync(path.join(root, 'src/token.ts'), path.join(root, 'src/renamed.ts'));
   fs.unlinkSync(path.join(root, 'src/auth.ts'));
@@ -56,7 +50,7 @@ test('CLI analysis publishes renames and deletions while preserving previous gen
   for (const file of ['src/auth.ts', 'src/token.ts', 'src/renamed.ts', 'src/new.ts']) {
     assert.ok(observed.changed.includes(file), file);
   }
-  const next = await analyze(root, { noEmbed: true });
+  const next = await analyze(root);
   assert.notEqual(next.generation, initial.generation);
   assert.equal(next.files['src/auth.ts'], undefined);
   assert.equal(next.files['src/token.ts'], undefined);
@@ -74,13 +68,13 @@ test('CLI analysis publishes renames and deletions while preserving previous gen
     fs.readFileSync(path.join(previous.directory, 'source/src/auth.ts'), 'utf8'),
     /authenticate/
   );
-  const unchanged = await analyze(root, { noEmbed: true });
+  const unchanged = await analyze(root);
   assert.equal(unchanged.unchanged, true);
   assert.equal(unchanged.generation, next.generation);
   assert.equal(fs.readdirSync(path.join(root, '.gitshaman/generations')).length, 2);
 });
 
-test('packaged CLI queries return JSON citations and actionable errors without an embedding provider', async (t) => {
+test('packaged CLI queries return JSON citations and actionable errors', async (t) => {
   const root = cliFixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const cli = path.resolve('packages/cli/dist/cli.js');
@@ -93,7 +87,7 @@ test('packaged CLI queries return JSON citations and actionable errors without a
   assert.equal(missing.status, 1, missing.stderr);
   assert.equal(missing.stdout, '');
   assert.match(missing.stderr, /Run gitshaman analyze/);
-  const snapshot = await analyze(root, { noEmbed: true });
+  const snapshot = await analyze(root);
   const result = run(['query', 'authenticate', '--scope', 'src/auth.ts', '--max-tokens', '128']);
   assert.equal(result.status, 0, result.stderr);
   const answer = JSON.parse(result.stdout);
@@ -112,13 +106,13 @@ test('packaged CLI queries return JSON citations and actionable errors without a
   const hybrid = run(['query', 'authenticate', '--mode', 'hybrid']);
   assert.equal(hybrid.status, 1, hybrid.stderr);
   assert.equal(hybrid.stdout, '');
-  assert.match(hybrid.stderr, /Compatible embeddings are unavailable/);
+  assert.match(hybrid.stderr, /Unknown query mode/);
 });
 
-test('workspace query requests accept result limits and route named modes to tools', async (t) => {
+test('workspace query requests accept result limits and support navigation modes', async (t) => {
   const root = cliFixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  await analyze(root, { noEmbed: true });
+  await analyze(root);
   const workspace = await serveWorkspace(root, path.resolve('packages/cli/dist/workspace'));
   t.after(() => {
     workspace.server.closeAllConnections();
@@ -138,7 +132,30 @@ test('workspace query requests accept result limits and route named modes to too
       assert.ok(answer.calls.some((call: { target: string | null }) => call.target));
   }
   for (const limit of [0, -1, 1.5, 1001, '1', null]) {
-    await assert.rejects(callTool(root, 'query', { query: 'token', limit }), /limit/);
+    await assert.rejects(
+      queryRepository(root, { query: 'token', limit: limit as number }),
+      /limit/
+    );
   }
-  await assert.doesNotReject(callTool(root, 'query', { query: 'token', limit: 1000 }));
+  for (const request of [
+    null,
+    [],
+    { query: '' },
+    { query: 'token', mode: 'unknown' },
+    { query: 'token', scope: '../outside' },
+    { query: 'token', sourcePath: '/absolute' },
+    { query: 'token', line: 0 },
+    { query: 'token', maxTokens: -1 },
+    { query: 'token', limit: '1' },
+    { query: 'token', anchors: [false] },
+    { query: 'token', knownSymbols: 'token' },
+    { query: 'token', typo: true },
+  ]) {
+    const url = new URL('/api/query', workspace.url);
+    url.searchParams.set('request', JSON.stringify(request));
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${workspace.token}` } });
+    assert.equal(response.status, 400, JSON.stringify(request));
+    assert.ok((await response.json()).error);
+  }
+  await assert.doesNotReject(queryRepository(root, { query: 'token', limit: 1000 }));
 });

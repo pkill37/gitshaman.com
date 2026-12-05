@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 const destination = path.resolve('.cache/releases', `${process.platform}-${process.arch}`);
 const stage = path.join(destination, 'package');
+fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(stage, { recursive: true });
 const manifest = JSON.parse(fs.readFileSync('packages/cli/package.json', 'utf8'));
 manifest.os = [process.platform];

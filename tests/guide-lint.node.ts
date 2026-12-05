@@ -8,6 +8,7 @@ import { fetchRepositoryFile } from '../src/lib/github-api';
 import { getCuratedRepo } from '../src/lib/curated-repos';
 import {
   checkGuide,
+  hasGuideCorpus,
   parseSections,
   resolveRepoPath,
   stripNavigationSuffix,
@@ -47,7 +48,7 @@ function resolveInlineRef(repoRoot: string, ref: string): string | null {
       curatedRepo.repo,
       curatedRepo.revision
     );
-    if (!fs.existsSync(targetRoot)) return target.path;
+    if (!hasGuideCorpus(targetRoot)) return target.path;
     return resolveRepoPath(targetRoot, target.path);
   }
 
@@ -533,6 +534,52 @@ The markdown link [missing_entry.S](./missing_entry.S) should also be checked.
     }
   });
 
+  test('guide corpus checks wait for prepared sources, including Android workspaces', (t) => {
+    const root = makeTempDir('explorar-guide-corpus-');
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    expect(hasGuideCorpus(root)).toBeFalsy();
+    const work = path.join(root, 'android/.work-unfinished');
+    fs.mkdirSync(work, { recursive: true });
+    fs.writeFileSync(path.join(work, 'default.xml'), '<manifest />');
+    expect(hasGuideCorpus(root)).toBeFalsy();
+
+    fs.writeFileSync(path.join(root, 'repo-manifest.json'), JSON.stringify({ tree: [] }));
+    expect(hasGuideCorpus(root)).toBeTruthy();
+    const sections = parseSections('---\nid: chapter\ntitle: Chapter\n---\n[Missing](missing.c)');
+    expect(checkGuide(root, sections).errors).toHaveLength(1);
+  });
+
+  test('Android guide references use only the published snapshot', (t) => {
+    const root = makeTempDir('explorar-guide-android-');
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const sourcePath = 'frameworks/base/KeyguardPINView.java';
+    const snapshot = 'android/snapshots/published';
+    const manifestPath = `${snapshot}/manifest/default.xml`;
+    const projectPath = `${snapshot}/projects/base/tree/${sourcePath}`;
+    for (const [file, content] of [
+      [manifestPath, '<manifest />'],
+      [projectPath, 'void updatePinScrambling() {}'],
+      ['android/.work-unfinished/default.xml', '<stale />'],
+      ['android/.work-unfinished/missing.xml', '<unpublished />'],
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), content);
+    }
+    fs.writeFileSync(
+      path.join(root, 'android/workspace.json'),
+      JSON.stringify({
+        snapshot: 'published',
+        aliases: [],
+        projects: [{ id: 'base', path: 'frameworks/base' }],
+      })
+    );
+    expect(resolveRepoPath(root, 'default.xml')).toBe(manifestPath);
+    expect(resolveRepoPath(root, `${sourcePath}:updatePinScrambling`)).toBe(projectPath);
+    expect(resolveRepoPath(root, 'missing.xml')).toBeNull();
+    fs.unlinkSync(path.join(root, projectPath));
+    expect(resolveRepoPath(root, sourcePath)).toBeNull();
+  });
+
   test('all authored prose file links resolve to corpus files', (t) => {
     const docFiles = listGuideMarkdownFiles();
     let checkedDocs = 0;
@@ -546,7 +593,7 @@ The markdown link [missing_entry.S](./missing_entry.S) should also be checked.
       const revision = String(data.revision ?? '');
       const repoRoot = path.join(CORPUS_REPOS_DIR, owner, repo, revision);
 
-      if (!fs.existsSync(repoRoot)) {
+      if (!hasGuideCorpus(repoRoot)) {
         continue;
       }
       checkedDocs++;
@@ -587,7 +634,7 @@ The markdown link [missing_entry.S](./missing_entry.S) should also be checked.
           repository.repo,
           repository.revision
         );
-        if (!fs.existsSync(root)) continue;
+        if (!hasGuideCorpus(root)) continue;
         const resolved = resolveRepoPath(root, target.path);
         expect(resolved, `${fileName}: ${href}`).not.toBeNull();
         const content = fs.readFileSync(path.join(root, resolved!), 'utf8');
@@ -607,11 +654,11 @@ The markdown link [missing_entry.S](./missing_entry.S) should also be checked.
 
   test('guide registry generation includes guides and excludes docs helpers', () => {
     const source = generateGuideRegistrySource(
-      ['_template.md', 'common.md', 'python_cpython.md', 'README.md'].filter(isGuideMarkdownFile)
+      ['_helper.md', 'common.md', 'python_cpython.md', 'README.md'].filter(isGuideMarkdownFile)
     );
 
     expect(source).toContain('../../../docs/python_cpython.md?raw');
-    expect(source).not.toContain('_template.md?raw');
+    expect(source).not.toContain('_helper.md?raw');
     expect(source).not.toContain('common.md?raw');
     expect(source).not.toContain('README.md?raw');
   });

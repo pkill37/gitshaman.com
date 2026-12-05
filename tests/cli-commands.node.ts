@@ -15,6 +15,13 @@ const cli = path.resolve('packages/cli/src/cli.ts');
 test('argument validation rejects unsupported combinations before accessing a repository', () => {
   for (const args of [
     ['unknown'],
+    ['share'],
+    ['analyze', '--dry-run'],
+    ['analyze', '--source', 'owner/repo'],
+    ['analyze', '--name', 'Example'],
+    ['analyze', '--description', 'Example repository'],
+    ['analyze', '--slug', 'example'],
+    ['analyze', '--guide', 'docs/example.md'],
     ['init', 'extra'],
     ['analyze', '--port', '1'],
     ['parser', '--force'],
@@ -77,9 +84,8 @@ test('CLI entry point supports help, version, init, parser, checksum, analyze, a
   const checksum = run(['checksum', '--repo', root, '--json']);
   assert.equal(checksum.status, 0, checksum.stderr);
   assert.equal(JSON.parse(checksum.stdout).stale, true);
-  const analyzed = run(['analyze', '--repo', root, '--no-embed', '--json']);
+  const analyzed = run(['analyze', '--repo', root, '--json']);
   assert.equal(analyzed.status, 0, analyzed.stderr);
-  assert.equal(JSON.parse(analyzed.stdout).embeddings, 'skipped');
   const verified = run(['verify', '--repo', root, '--json']);
   assert.equal(verified.status, 0, verified.stderr);
   assert.equal(JSON.parse(verified.stdout).ok, true);
@@ -95,7 +101,7 @@ test('viz starts an authenticated workspace and stops cleanly on signals', async
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const analyzed = spawnSync(
     process.execPath,
-    ['--import', loader, cli, 'analyze', '--repo', root, '--no-embed'],
+    ['--import', loader, cli, 'analyze', '--repo', root],
     { encoding: 'utf8' }
   );
   assert.equal(analyzed.status, 0, analyzed.stderr);

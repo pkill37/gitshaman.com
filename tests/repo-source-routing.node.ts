@@ -4,15 +4,15 @@ import { expect } from '@playwright/test';
 import {
   buildCuratedRepoUrlForSource,
   getDefaultCuratedRepoSourceMode,
-  isLocalFilesystemCorpusAvailable,
-  normalizeCuratedRepoSourceMode,
 } from '@/lib/curated-content-url';
 import {
   buildCodeIndexBrowserCacheKey,
   getTreeStructureFromStatic,
   readFileFromStatic,
+  resolveCuratedRepoSourceMode,
 } from '@/lib/repo-static';
 import { fetchRepositoryFile } from '@/lib/github-api';
+import { getCuratedRepo } from '@/lib/curated-repos';
 
 const OWNER = 'littlekernel';
 const REPO = 'lk';
@@ -116,58 +116,107 @@ describe('curated repo source routing', () => {
     });
   });
 
-  test('does not allow local staged corpus mode outside development builds', async () => {
-    await withNodeEnv('production', async () => {
-      await withR2BaseUrl(() => {
-        expect(isLocalFilesystemCorpusAvailable()).toBe(false);
-        expect(getDefaultCuratedRepoSourceMode()).toBe('r2-bucket');
-        expect(normalizeCuratedRepoSourceMode('local-filesystem')).toBe('r2-bucket');
+  test('prefers configured R2 and otherwise selects local in every environment', async () => {
+    for (const environment of ['development', 'production', 'test'] as const) {
+      await withNodeEnv(environment, async () => {
+        await withR2BaseUrl(() => expect(getDefaultCuratedRepoSourceMode()).toBe('r2-bucket'));
+        await withoutR2BaseUrl(() =>
+          expect(getDefaultCuratedRepoSourceMode()).toBe('local-filesystem')
+        );
       });
-    });
+    }
   });
 
-  test('defaults by runtime environment', async () => {
-    await withR2BaseUrl(async () => {
-      await withNodeEnv('development', async () => {
-        expect(isLocalFilesystemCorpusAvailable()).toBe(true);
-        expect(getDefaultCuratedRepoSourceMode()).toBe('local-filesystem');
-      });
-
-      await withNodeEnv('production', async () => {
-        expect(isLocalFilesystemCorpusAvailable()).toBe(false);
-        expect(getDefaultCuratedRepoSourceMode()).toBe('r2-bucket');
-      });
-
-      await withNodeEnv('test', async () => {
-        expect(isLocalFilesystemCorpusAvailable()).toBe(false);
-        expect(getDefaultCuratedRepoSourceMode()).toBe('r2-bucket');
-      });
-    });
+  test('selects available R2 manifests without probing local storage', async () => {
+    await withR2BaseUrl(() =>
+      withMockedFetch(
+        () => Response.json({ tree: [] }),
+        async (calls) => {
+          expect(await resolveCuratedRepoSourceMode(OWNER, REPO, `${BRANCH}-auto-remote`)).toBe(
+            'r2-bucket'
+          );
+          expect(calls.length).toBe(1);
+          expect(calls[0]).toContain(R2_BASE_URL);
+        }
+      )
+    );
   });
 
-  test('normalizes unavailable source selections based on R2 configuration', async () => {
-    await withNodeEnv('development', async () => {
-      await withR2BaseUrl(() => {
-        expect(normalizeCuratedRepoSourceMode('local-filesystem')).toBe('local-filesystem');
-        expect(normalizeCuratedRepoSourceMode('r2-bucket')).toBe('r2-bucket');
-      });
+  test('falls back to local when R2 is missing, unreachable, or invalid', async () => {
+    for (const failure of ['missing', 'network', 'invalid']) {
+      await withR2BaseUrl(() =>
+        withMockedFetch(
+          () => {
+            if (failure === 'network') throw new TypeError('Network unavailable');
+            return failure === 'missing'
+              ? new Response(null, { status: 404 })
+              : Response.json({ invalid: true });
+          },
+          async () =>
+            expect(
+              await resolveCuratedRepoSourceMode(OWNER, REPO, `${BRANCH}-auto-${failure}`)
+            ).toBe('local-filesystem')
+        )
+      );
+    }
+  });
 
-      await withoutR2BaseUrl(() => {
-        expect(normalizeCuratedRepoSourceMode('r2-bucket')).toBe('local-filesystem');
-      });
-    });
+  test('keeps hosted Android manifests usable before platform snapshots are published', async () => {
+    const config = getCuratedRepo('LineageOS', 'android')!;
+    await withR2BaseUrl(() =>
+      withMockedFetch(
+        (url) =>
+          url.endsWith('/android/workspace.json')
+            ? new Response(null, { status: 404 })
+            : Response.json({ tree: [] }),
+        async () =>
+          expect(
+            await resolveCuratedRepoSourceMode(config.owner, config.repo, config.revision)
+          ).toBe('r2-bucket')
+      )
+    );
+  });
 
-    await withNodeEnv('production', async () => {
-      await withR2BaseUrl(() => {
-        expect(normalizeCuratedRepoSourceMode('local-filesystem')).toBe('r2-bucket');
-        expect(normalizeCuratedRepoSourceMode('r2-bucket')).toBe('r2-bucket');
-      });
+  test('prefers a complete local Android workspace over a hosted manifest-only repository', async () => {
+    const config = getCuratedRepo('GrapheneOS', 'platform_manifest')!;
+    await withR2BaseUrl(() =>
+      withMockedFetch(
+        (url) => {
+          if (url.endsWith('/android/workspace.json'))
+            return url.startsWith(R2_BASE_URL)
+              ? new Response(null, { status: 404 })
+              : Response.json({
+                  version: 1,
+                  owner: config.owner,
+                  repo: config.repo,
+                  manifestCommit: config.revision,
+                  snapshot: 'b'.repeat(64),
+                  projects: [],
+                  aliases: [],
+                  manifestTree: [],
+                });
+          return Response.json({ tree: [] });
+        },
+        async () =>
+          expect(
+            await resolveCuratedRepoSourceMode(config.owner, config.repo, config.revision)
+          ).toBe('local-filesystem')
+      )
+    );
+  });
 
-      await withoutR2BaseUrl(() => {
-        expect(normalizeCuratedRepoSourceMode('local-filesystem')).toBe('r2-bucket');
-        expect(normalizeCuratedRepoSourceMode('r2-bucket')).toBe('r2-bucket');
-      });
-    });
+  test('uses local without network requests when R2 is not configured', async () => {
+    await withoutR2BaseUrl(() =>
+      withMockedFetch(
+        () => {
+          throw new Error('Must not fetch');
+        },
+        async (calls) => {
+          expect(await resolveCuratedRepoSourceMode(OWNER, REPO, BRANCH)).toBe('local-filesystem');
+          expect(calls).toEqual([]);
+        }
+      )
+    );
   });
 
   test('reads file content only from the selected local staged source', async () => {

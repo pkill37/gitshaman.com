@@ -40,8 +40,8 @@
     "public/repos",
     "out",
     ".cache",
-    "target",
     "packages/cli/dist",
+    "packages/webextension/dist",
     "packages/engine/dist",
     "public/engine"
   ]

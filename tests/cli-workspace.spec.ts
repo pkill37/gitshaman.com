@@ -33,6 +33,10 @@ test.beforeAll(async () => {
     '\n![Local raster](assets/pixel.png)\n\n![Local logo](assets/logo%20icon.svg?raw=1)\n\n<p align="center"><img src="assets/logo%20icon.svg" alt="HTML logo" onload="window.readmeScriptRan = true"></p>\n'
   );
   fs.appendFileSync(
+    path.join(root, 'README.md'),
+    '\n```mermaid\nflowchart LR\n  A[Request] --> B[Response]\n  click A "https://example.com"\n```\n\n```mermaid\nsequenceDiagram\n  Client->>Server: Query\n```\n\n```mermaid\nflowchart TD\n  A -->\n```\n'
+  );
+  fs.appendFileSync(
     path.join(root, 'src/readme.md'),
     '\n![Parent image](../assets/pixel.png)\n\n![Remote badge](https://images.example.test/badge.svg)\n'
   );
@@ -40,7 +44,7 @@ test.beforeAll(async () => {
     path.join(root, 'src/token.ts'),
     '\nexport interface TokenOptions {\n  value: string;\n}\n'
   );
-  await analyze(root, { noEmbed: true });
+  await analyze(root);
   const workspace = await serveWorkspace(root, path.resolve('packages/cli/dist/workspace'));
   server = workspace.server;
   url = workspace.url;
@@ -78,7 +82,6 @@ test('shared repository interface, local search, entities, theme, and stale stat
     'true'
   );
   await expect(page.getByRole('button', { name: 'Entities', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Chat', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'File search', exact: true }).click();
   expect(wasmResponses).toEqual([]);
@@ -184,6 +187,36 @@ test('README selections render in the Guide without opening editor tabs', async 
   await expect(guide.locator('[data-markdown-preview="src/readme.md"]')).toBeVisible();
 });
 
+test('README diagrams render with Pele, follow the theme, and isolate invalid syntax', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(url);
+  const preview = page.locator('[data-markdown-preview="README.md"]');
+  const diagrams = preview.locator('[data-diagram]');
+  await expect(diagrams).toHaveCount(3);
+  const flowchart = diagrams.nth(0).locator('svg.pele-flowchart');
+  await expect(flowchart).toBeVisible();
+  await expect(flowchart).toContainText('Request');
+  await expect(flowchart.locator('a')).toHaveCount(0);
+  await expect(diagrams.nth(1).locator('svg.pele-sequence')).toBeVisible();
+  await expect(diagrams.nth(1)).toContainText('Query');
+  await expect(diagrams.nth(2)).toHaveAttribute('data-diagram-error', 'true');
+  await expect(diagrams.nth(2)).toContainText('Parse error');
+
+  const color = () =>
+    flowchart.evaluate((element) => getComputedStyle(element).getPropertyValue('--pele-fg').trim());
+  const darkColor = await color();
+  await page.getByRole('button', { name: 'Use light theme', exact: true }).click();
+  await expect.poll(color).not.toBe(darkColor);
+  await page.getByRole('button', { name: 'Use dark theme', exact: true }).click();
+  await expect.poll(color).toBe(darkColor);
+  await page.reload();
+  await expect(preview.locator('svg.pele')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
 test('Find References opens the shared file-search view', async ({ page }) => {
   const target = new URL(url);
   target.searchParams.set('file', 'src/auth.ts');
@@ -208,5 +241,4 @@ test('Find References opens the shared file-search view', async ({ page }) => {
   );
   const results = page.getByRole('region', { name: 'Repository file search results' });
   await expect(results.locator('.vscode-tree-search-row').first()).toContainText('authenticate');
-  await expect(page.getByRole('complementary', { name: 'Cross references' })).toHaveCount(0);
 });

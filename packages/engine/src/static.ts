@@ -7,25 +7,24 @@ import type {
   EngineQuery,
   EngineResponse,
 } from './types';
-import { WasmEngine } from './wasm';
-export async function digest(bytes: Uint8Array): Promise<string> {
-  return Array.from(
-    new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource)),
-    (value) => value.toString(16).padStart(2, '0')
-  ).join('');
-}
-export const partition = async (value: string) =>
+import { QueryRuntime } from './retrieval';
+import { createHttpBlockLoader, digest } from './http-blocks';
+const partition = async (value: string) =>
   (await digest(new TextEncoder().encode(value))).slice(0, 2);
 export type BlockLoader = (hash: string, signal?: AbortSignal) => Promise<Uint8Array>;
-/** Identical immutable blocks serve native mmap reads and on-demand browser reads. */
+/** Identical immutable blocks serve native and on-demand browser reads. */
 export class StaticEngine {
   private cache = new Map<string, Uint8Array>();
   constructor(
     readonly manifest: EngineManifest,
-    private wasm: WasmEngine,
+    private runtime: QueryRuntime,
     private loader: BlockLoader
   ) {
-    if (manifest.version !== 2 || manifest.extractor !== 'tree-sitter-v2.1')
+    if (
+      ![2, 3].includes(manifest.version) ||
+      manifest.extractor !== 'tree-sitter-v2.1' ||
+      (manifest.version === 3 && (!manifest.packs || !Object.keys(manifest.packs).length))
+    )
       throw new Error('Incompatible structural index.');
   }
   private async bytes(reference: BlockReference, signal?: AbortSignal) {
@@ -98,28 +97,27 @@ export class StaticEngine {
         ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.byte - b.byte));
       }
       return {
-        ...this.wasm.entities({
+        ...this.runtime.entities({
           request,
           documents,
           edges,
           postings: {},
           documentCount: this.manifest.stats.symbolCount,
           averageLength: 1,
-          vectorScores: {},
         }),
         version: 2,
         snapshot: this.manifest.signature,
         durationMs: performance.now() - started,
       };
     }
-    const words = this.wasm.terms(request);
+    const words = this.runtime.terms(request);
     const partitions = new Set(await Promise.all(words.map(partition)));
     const postings: EnginePostings = {};
     for (const key of [...partitions].sort()) {
       const reference = this.manifest.postings[key];
       if (!reference) continue;
       for (const [word, values] of Object.entries(
-        this.wasm.decode(await this.bytes(reference, signal))
+        this.runtime.decode(await this.bytes(reference, signal))
       ))
         if (words.includes(word)) postings[word] = values;
     }
@@ -164,14 +162,13 @@ export class StaticEngine {
     ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.byte - b.byte));
     const docs = await this.docs(ids, signal);
     if (request.mode === 'entities') {
-      const result = this.wasm.entities({
+      const result = this.runtime.entities({
         request,
         documents: docs,
         edges: uniqueEdges,
         postings,
         documentCount: this.manifest.stats.symbolCount,
         averageLength: 1,
-        vectorScores: {},
       });
       return {
         ...result,
@@ -236,9 +233,8 @@ export class StaticEngine {
       edges: uniqueEdges,
       documentCount: this.manifest.documentCount,
       averageLength: this.manifest.averageLength,
-      vectorScores: {},
     };
-    const candidateIds = new Set(this.wasm.candidates(rankInput));
+    const candidateIds = new Set(this.runtime.candidates(rankInput));
     if (docs.length > 256) complete = false;
     for (let index = docs.length - 1; index >= 0; index--)
       if (!candidateIds.has(docs[index].id)) docs.splice(index, 1);
@@ -247,7 +243,7 @@ export class StaticEngine {
         await this.bytes({ hash: doc.contentHash, size: doc.endByte - doc.startByte }, signal)
       );
     signal?.throwIfAborted();
-    const result = this.wasm.rank(rankInput);
+    const result = this.runtime.rank(rankInput);
     return {
       ...result,
       version: 2,
@@ -257,32 +253,9 @@ export class StaticEngine {
     };
   }
 }
-export async function createHttpEngine(base: string, wasmUrl: string, signal?: AbortSignal) {
+export async function createHttpEngine(base: string, signal?: AbortSignal) {
   const response = await fetch(`${base}/manifest.json`, { signal });
   if (!response.ok) throw new Error(`Structural index unavailable (${response.status})`);
   const manifest = (await response.json()) as EngineManifest;
-  const wasmResponse = await fetch(wasmUrl, { signal });
-  if (!wasmResponse.ok) throw new Error('Search engine runtime unavailable.');
-  const wasm = await WasmEngine.create(await wasmResponse.arrayBuffer());
-  return new StaticEngine(manifest, wasm, async (hash, signal) => {
-    const url = `${base}/blocks/${hash}`;
-    let cache: Cache | undefined;
-    try {
-      cache = await caches.open('gitshaman-engine-blocks-v2');
-      const hit = await cache.match(url);
-      if (hit) return new Uint8Array(await hit.arrayBuffer());
-    } catch {
-      /* Memory-only retrieval remains available. */
-    }
-    const response = await fetch(url, { signal });
-    if (!response.ok) throw new Error(`Index block unavailable (${response.status})`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if ((await digest(bytes)) !== hash) throw new Error('Index block checksum mismatch.');
-    try {
-      await cache?.put(url, new Response(bytes));
-    } catch {
-      /* Browser storage may be full. */
-    }
-    return bytes;
-  });
+  return new StaticEngine(manifest, new QueryRuntime(), createHttpBlockLoader(base, manifest));
 }

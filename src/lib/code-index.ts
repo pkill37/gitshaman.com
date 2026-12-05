@@ -8,7 +8,6 @@ export const CODE_INDEX_VERSION = 4;
 export const MIN_SUPPORTED_CODE_INDEX_VERSION = 2;
 export const CODE_INDEX_FILE_NAME = 'code-index.sqlite';
 export const CODE_INDEX_SEARCH_RESULT_LIMIT = 200;
-export const CODE_INDEX_MAX_CONTENT_BYTES = 64 * 1024;
 
 type CodeIndexFileMatchType = 'filename' | 'quoted' | 'content';
 
@@ -123,12 +122,6 @@ export interface CodeIndexGuideLinkEntry {
   path: string;
   symbolName: string | null;
   line: number | null;
-}
-
-export interface CodeIndexConceptEntry {
-  conceptId: number;
-  name: string;
-  kind: string;
 }
 
 function normalizeSearchTerms(query: string): string[] {
@@ -788,41 +781,6 @@ export function getCodeIndexGuideLinks(
       });
     }
     return links;
-  } finally {
-    statement.free();
-  }
-}
-
-export function searchCodeIndexConcepts(
-  handle: LoadedCodeIndex,
-  query: string,
-  limit: number = CODE_INDEX_SEARCH_RESULT_LIMIT
-): CodeIndexConceptEntry[] {
-  const terms = normalizeSearchTerms(query);
-  if (terms.length === 0) {
-    return [];
-  }
-
-  const statement = handle.db.prepare(`
-    SELECT Id AS conceptId, Name AS name, Kind AS kind
-    FROM Concepts
-    WHERE ${terms.map(() => 'lower(Name) LIKE ?').join(' AND ')}
-    ORDER BY Name COLLATE NOCASE
-    LIMIT ?
-  `);
-
-  try {
-    statement.bind([...terms.map((term) => `%${term}%`), limit]);
-    const concepts: CodeIndexConceptEntry[] = [];
-    while (statement.step()) {
-      const row = statement.getAsObject();
-      concepts.push({
-        conceptId: Number(row.conceptId ?? 0),
-        name: String(row.name ?? ''),
-        kind: String(row.kind ?? ''),
-      });
-    }
-    return concepts;
   } finally {
     statement.free();
   }

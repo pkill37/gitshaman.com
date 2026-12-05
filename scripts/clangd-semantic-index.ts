@@ -274,21 +274,7 @@ export async function enrichCodeIndexWithClangd(
     for (const feature of CLANGD_BACKEND_FEATURES) {
       recordBackendCapability(recordCapability, feature, 'clangd', 'unavailable', detail);
     }
-    recordBackendCapability(
-      recordCapability,
-      'includeChains',
-      'heuristic-indexer',
-      'partial',
-      detail
-    );
     recordBackendCapability(recordCapability, 'dataflow', 'clang-ast', 'unavailable', detail);
-    recordBackendCapability(
-      recordCapability,
-      'dataflow',
-      'heuristic-indexer',
-      'partial',
-      'Local def-use summaries were inferred from assignments and return statements.'
-    );
   };
   const finishUnavailable = (detail: string): ClangdSemanticIndexStats => {
     recordUnavailable(detail);
@@ -551,24 +537,10 @@ export async function enrichCodeIndexWithClangd(
     }
     recordBackendCapability(
       recordCapability,
-      'includeChains',
-      'heuristic-indexer',
-      'partial',
-      'Include/import chains were derived from indexed source relationships.'
-    );
-    recordBackendCapability(
-      recordCapability,
       'dataflow',
       'clang-ast',
       'unavailable',
       'Intraprocedural def-use extraction is not available for this compilation database.'
-    );
-    recordBackendCapability(
-      recordCapability,
-      'dataflow',
-      'heuristic-indexer',
-      'partial',
-      'Local def-use summaries were inferred from assignments and return statements.'
     );
     logger.log(`   ${detail}`);
     return { status, filesAnalyzed, callEdges, detail };

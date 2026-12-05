@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Gitshaman Source Companion",
+  "version": "0.1.0",
+  "description": "Explore GitHub code in Gitshaman and inspect loaded web source in DevTools.",
+  "permissions": ["activeTab"],
+  "action": {
+    "default_title": "Explore with Gitshaman",
+    "default_popup": "popup.html"
+  },
+  "devtools_page": "devtools.html",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "source-companion@gitshaman.com",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}

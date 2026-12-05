@@ -2,7 +2,7 @@ import Dagre from '@dagrejs/dagre';
 import type { EngineResponse } from '../../packages/engine/src/types';
 import type { LoadedCodeIndex } from './code-index';
 
-export interface EntityNode {
+interface EntityNode {
   id: string;
   name: string;
   kind: string;
@@ -11,7 +11,7 @@ export interface EntityNode {
   signature: string;
   language: string;
 }
-export interface EntityEdge {
+interface EntityEdge {
   id: string;
   source: string;
   target: string;
@@ -26,7 +26,7 @@ export interface EntityGraph {
 }
 export const ENTITY_WIDTH = 220;
 export const ENTITY_HEIGHT = 78;
-export function entityKind(kind: string) {
+function entityKind(kind: string) {
   if (/interface|trait/.test(kind)) return 'interface';
   if (/struct/.test(kind)) return 'struct';
   if (/class/.test(kind)) return 'class';

@@ -1,37 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { build } from 'esbuild';
-import { cargo } from './engine-toolchain.mjs';
-const wasm = process.argv.includes('--wasm');
-cargo([
-  'build',
-  '--locked',
-  '--release',
-  ...(wasm
-    ? ['--no-default-features', '--lib', '--target', 'wasm32-unknown-unknown']
-    : ['--bin', 'gitshaman-engine']),
-]);
+import { spawnSync } from 'node:child_process';
+import os from 'node:os';
+const result = spawnSync('make', ['-C', 'indexer', `-j${Math.min(4, os.availableParallelism())}`], {
+  stdio: 'inherit',
+});
+if (result.error || result.status !== 0)
+  throw new Error(
+    `C indexer build failed: ${result.error?.message ?? result.status}. Install a C99 compiler and make.`
+  );
 const directory = path.resolve('packages/engine/dist');
 fs.mkdirSync(directory, { recursive: true });
-const executable = process.platform === 'win32' ? 'gitshaman-engine.exe' : 'gitshaman-engine';
-fs.copyFileSync(
-  wasm
-    ? 'target/wasm32-unknown-unknown/release/gitshaman_engine.wasm'
-    : `target/release/${executable}`,
-  path.join(directory, wasm ? 'engine.wasm' : executable)
-);
-
-if (wasm) {
-  const publicDirectory = path.resolve('public/engine');
-  fs.mkdirSync(publicDirectory, { recursive: true });
-  fs.copyFileSync(path.join(directory, 'engine.wasm'), path.join(publicDirectory, 'engine.wasm'));
-  await build({
-    entryPoints: ['packages/engine/src/worker.ts'],
-    outfile: path.join(publicDirectory, 'worker.js'),
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    target: 'es2022',
-    minify: true,
-  });
-}
+const executable = 'gitshaman-indexer';
+fs.copyFileSync(`indexer/build/${executable}`, path.join(directory, executable));
+fs.chmodSync(path.join(directory, executable), 0o755);

@@ -1,13 +1,17 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
+    "packages/webextension/src/{popup,panel,devtools}.mjs",
+    "packages/webextension/tests/*.spec.ts",
     "functions/**/!(_*).ts",
     "packages/cli/workspace/{index,dynamic,link,navigation}.{ts,tsx}",
     "scripts/code-index-worker.ts",
-    "scripts/render-pitch-deck.mjs",
-    "scripts/report-build.ts",
+    "scripts/work-repo.ts",
+    "packages/engine/src/worker.ts",
     "tests/*.node.ts",
     "tests/fixtures/{clangd-call-hierarchy,fake-r2-cli}.mjs"
   ],
+  "ignore": ["indexer/tests/fixtures/**"],
+  "ignoreBinaries": ["make"],
   "tags": ["-lintignore"]
 }

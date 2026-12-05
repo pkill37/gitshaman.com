@@ -1,29 +1,20 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { resolveAndroidManifest } from './android-manifest';
+import { syncAndroidRepo, type RepoCommandRunner } from './android-repo';
 import { buildNativeCodeIndex } from './native-code-index';
-import { CURATED_REPOS, type CuratedRepoConfig } from '../src/lib/curated-repos';
+import { checkAndroidWorkspace, checkAndroidWorkspaceIndexes } from './corpus-state';
+import { getAndroidProjectBuildSignature, getAndroidSnapshotId } from './corpus-manifest';
+import type { CuratedRepoConfig } from '../src/lib/curated-repos';
 import {
   androidSourceTree,
-  safeAndroidPath,
+  type AndroidLockedProject,
   type AndroidWorkspace,
   type AndroidWorkspaceLock,
 } from '../src/lib/android/workspace';
 import type { FileNode } from '../src/types';
 
-const git = (args: string[], cwd?: string) =>
-  execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 600_000,
-  }).trim();
-export function androidFileTree(root: string, prefix = ''): FileNode[] {
+function androidFileTree(root: string, prefix = ''): FileNode[] {
   return fs
     .readdirSync(path.join(root, prefix), { withFileTypes: true })
     .filter((entry) => entry.name !== '.git' && (entry.isDirectory() || entry.isFile()))
@@ -52,40 +43,43 @@ function copyTextTree(source: string, destination: string): void {
     }
   }
 }
-function copyManifestSource(root: string, destination: string): void {
-  const generated = new Set([
-    '.git',
-    'android',
-    'repo-manifest.json',
-    '.repo-manifest.json',
-    'search-index.json',
-  ]);
-  fs.mkdirSync(destination, { recursive: true });
+function pruneTextTree(root: string, progress: () => void): void {
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    if (generated.has(entry.name) || entry.name.startsWith('code-index.sqlite')) continue;
-    const source = path.join(root, entry.name);
-    const target = path.join(destination, entry.name);
-    if (entry.isDirectory()) copyTextTree(source, target);
-    else if (entry.isFile()) fs.copyFileSync(source, target);
+    progress();
+    const file = path.join(root, entry.name);
+    if (entry.name === '.git' || (!entry.isDirectory() && !entry.isFile())) {
+      fs.rmSync(file, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    } else if (entry.isDirectory()) pruneTextTree(file, progress);
+    else if (fs.statSync(file).size > 2 * 1024 * 1024 || fs.readFileSync(file).includes(0))
+      fs.rmSync(file);
   }
+}
+async function indexAndroidProject(
+  config: CuratedRepoConfig,
+  project: AndroidLockedProject & { id: string; tree: FileNode[] },
+  directory: string
+): Promise<AndroidWorkspace['projects'][number]> {
+  const stats = await buildNativeCodeIndex(
+    path.join(directory, 'tree'),
+    project.tree,
+    getAndroidProjectBuildSignature(project),
+    {
+      outputPath: path.join(directory, 'code-index.sqlite'),
+      cacheKey: JSON.stringify([config.owner, config.repo, project.path]),
+      identity: { owner: config.owner, repo: config.repo, revision: project.commit },
+      includeGuides: false,
+    }
+  );
+  return { ...project, fileCount: stats.fileCount, truncatedFileCount: stats.truncatedFileCount };
 }
 
 export type AndroidBuildOptions = {
   corpusRoot?: string;
   lockRoot?: string;
   refresh?: boolean;
-  checkout?: (url: string, revision: string, destination: string) => Promise<string>;
+  reindex?: boolean;
+  runRepo?: RepoCommandRunner;
 };
-async function checkout(url: string, revision: string, destination: string): Promise<string> {
-  if (new URL(url).protocol !== 'https:' || revision.startsWith('-'))
-    throw new Error('Invalid Android source remote or revision');
-  fs.mkdirSync(destination, { recursive: true });
-  git(['init', '--quiet'], destination);
-  git(['remote', 'add', 'origin', url], destination);
-  git(['fetch', '--depth=1', 'origin', revision], destination);
-  git(['checkout', '--quiet', '--detach', 'FETCH_HEAD'], destination);
-  return git(['rev-parse', 'HEAD'], destination);
-}
 export async function buildAndroidWorkspace(
   config: CuratedRepoConfig,
   options: AndroidBuildOptions = {}
@@ -107,125 +101,124 @@ export async function buildAndroidWorkspace(
       existingLock.repo !== config.repo)
   )
     throw new Error('Android lockfile identity changed; use --refresh');
-  const projects = await resolveAndroidManifest(
-    async (file) => {
-      return fs.readFileSync(path.join(manifestRoot, safeAndroidPath(file)), 'utf8');
-    },
-    config.androidWorkspace.manifestUrl ?? `https://github.com/${config.owner}/${config.repo}`
-  );
-  const selected = config.androidWorkspace.projects.map((mount) => {
-    const project = projects.find((entry) => entry.path === mount);
-    if (!project) throw new Error(`Required Android project is absent from manifest: ${mount}`);
-    return project;
-  });
-  const expectedBaseline = config.androidWorkspace.aospRevision;
-  if (expectedBaseline) {
-    const blueprint = projects.find((project) => project.path === 'build/blueprint');
-    if (
-      blueprint?.url !== 'https://android.googlesource.com/platform/build/blueprint' ||
-      blueprint.revision !== expectedBaseline
-    )
-      throw new Error(`Android baseline mismatch for ${config.id}: expected ${expectedBaseline}`);
-  }
-  if (
-    existingLock &&
-    (existingLock.projects.length !== selected.length ||
-      selected.some(
-        (project) =>
-          !existingLock.projects.some(
-            (locked) =>
-              JSON.stringify(project) ===
-              JSON.stringify({
-                path: locked.path,
-                name: locked.name,
-                url: locked.url,
-                revision: locked.revision,
-                mappings: locked.mappings,
-              })
-          )
-      ))
-  )
-    throw new Error('Android manifest selection differs from lockfile; use --refresh');
   if (existingLock) {
-    const snapshot = createHash('sha256')
-      .update(JSON.stringify({ lock: existingLock, format: 1 }))
-      .digest('hex');
-    const pointerPath = path.join(manifestRoot, 'android', 'workspace.json');
-    if (fs.existsSync(pointerPath)) {
-      const current = JSON.parse(fs.readFileSync(pointerPath, 'utf8')) as AndroidWorkspace;
-      if (
-        current.snapshot === snapshot &&
-        current.projects.every((project) =>
-          fs.existsSync(
-            path.join(
-              manifestRoot,
-              'android',
-              'snapshots',
-              snapshot,
-              'projects',
-              project.id,
-              'engine/manifest.json'
-            )
-          )
-        )
-      ) {
-        // Preserve manifest documentation links as well as the included XML files.
-        const manifestDirectory = path.join(
-          manifestRoot,
-          'android',
-          'snapshots',
-          snapshot,
-          'manifest'
-        );
-        copyManifestSource(manifestRoot, manifestDirectory);
-        current.manifestTree = androidFileTree(manifestDirectory);
-        const updated = `${pointerPath}.${process.pid}.tmp`;
-        fs.writeFileSync(updated, JSON.stringify(current));
-        fs.renameSync(updated, pointerPath);
-        return current;
+    const snapshot = getAndroidSnapshotId(existingLock);
+    let current: AndroidWorkspace | undefined;
+    try {
+      current = await checkAndroidWorkspace(config, corpus, { indexes: false, lock: existingLock });
+    } catch {
+      // Missing sources require a new checkout; missing indexes do not.
+    }
+    if (current) {
+      if (!options.reindex) {
+        try {
+          checkAndroidWorkspaceIndexes(config, corpus, current);
+          return current;
+        } catch {
+          // Rebuild every component from the retained pinned source trees.
+        }
       }
+      const artifact = path.join(manifestRoot, 'android', 'snapshots', snapshot);
+      for (const [index, project] of current.projects.entries())
+        current.projects[index] = await indexAndroidProject(
+          config,
+          project,
+          path.join(artifact, 'projects', project.id)
+        );
+      const pointer = path.join(manifestRoot, 'android', `workspace.${process.pid}.tmp`);
+      fs.writeFileSync(pointer, JSON.stringify(current));
+      fs.renameSync(pointer, path.join(manifestRoot, 'android', 'workspace.json'));
+      return current;
     }
   }
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'gitshaman-android-'));
+  const output = path.join(manifestRoot, 'android');
+  fs.mkdirSync(output, { recursive: true });
+  // Keep the stage on the destination filesystem so publication is a rename.
+  const temporary = fs.mkdtempSync(path.join(output, '.work-'));
   const stage = path.join(temporary, 'snapshot');
   fs.mkdirSync(stage);
   try {
-    const built: AndroidWorkspace['projects'] = [];
-    for (const project of selected) {
-      const locked = existingLock?.projects.find((entry) => entry.path === project.path);
-      const id = project.path.replaceAll('/', '__');
-      const clone = path.join(temporary, 'checkouts', id);
+    const checkout = path.join(temporary, 'checkout');
+    console.log(`Android ${config.displayName}: repo init and repo sync`);
+    const projects = await syncAndroidRepo(config, checkout, stage, existingLock, options.runRepo);
+    const downloaded: Array<{
+      project: (typeof projects)[number];
+      commit: string;
+      id: string;
+      treeRoot: string;
+    }> = [];
+    const ids = new Set<string>();
+    const preparationStarted = Date.now();
+    let lastProgress = 0;
+    let scannedEntries = 0;
+    const reportPreparation = (projectPath: string) => {
+      const now = Date.now();
+      if (now - lastProgress < 5000) return;
+      lastProgress = now;
       console.log(
-        `Android ${config.displayName}: ${project.path}@${locked?.commit ?? project.revision}`
+        `Android ${config.displayName}: preparing ${downloaded.length + 1}/${projects.length} projects; ` +
+          `${scannedEntries} entries scanned; ${Math.floor((now - preparationStarted) / 1000)}s elapsed; ${projectPath}`
       );
-      const commit = await (options.checkout ?? checkout)(
-        project.url,
-        locked?.commit ?? project.revision,
-        clone
-      );
-      if (!/^[a-f0-9]{40}$/.test(commit) || (locked && locked.commit !== commit))
-        throw new Error(`Android checkout mismatch: ${project.path}`);
+    };
+    // Move nested projects before their parents. These are renames on the same
+    // filesystem; repo has already finished every checkout and copy/link mapping.
+    for (const project of [...projects].sort(
+      (a, b) => b.path.split('/').length - a.path.split('/').length
+    )) {
+      const id = project.path.replaceAll('/', '__');
+      if (ids.has(id)) throw new Error(`Conflicting Android project id: ${id}`);
+      ids.add(id);
       const treeRoot = path.join(stage, 'projects', id, 'tree');
-      copyTextTree(clone, path.join(treeRoot, project.path));
-      const tree = androidFileTree(treeRoot);
-      const signature = createHash('sha256')
-        .update(JSON.stringify({ project, commit, index: 1 }))
-        .digest('hex');
-      const stats = await buildNativeCodeIndex(treeRoot, tree, signature, {
-        outputPath: path.join(stage, 'projects', id, 'code-index.sqlite'),
-        identity: { owner: config.owner, repo: config.repo, revision: commit },
-        includeGuides: false,
+      const destination = path.join(treeRoot, project.path);
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      reportPreparation(project.path);
+      fs.renameSync(path.join(checkout, project.path), destination);
+      pruneTextTree(destination, () => {
+        scannedEntries++;
+        reportPreparation(project.path);
       });
-      built.push({
-        ...project,
-        commit,
-        id,
-        tree,
-        fileCount: stats.fileCount,
-        truncatedFileCount: stats.truncatedFileCount,
-      });
-      fs.rmSync(clone, { recursive: true, force: true });
+      downloaded.push({ project, commit: project.commit, id, treeRoot });
     }
+    console.log(
+      `Android ${config.displayName}: prepared ${downloaded.length}/${projects.length} projects; ${scannedEntries} entries scanned`
+    );
+    console.log(`Android ${config.displayName}: copying manifest files`);
+    const manifestStage = path.join(stage, 'manifest');
+    copyTextTree(path.join(checkout, '.repo', 'manifests'), manifestStage);
+    copyTextTree(manifestStage, manifestRoot);
+    // Source trees and exported revisions are now retained in the stage. Drop
+    // every Git object, extra ref, tag and repo-tool checkout before indexing.
+    console.log(`Android ${config.displayName}: removing checkout Git metadata`);
+    const cleanupStarted = Date.now();
+    // Async removal lets the heartbeat run while a large .repo directory is deleted.
+    const cleanupProgress = setInterval(() => {
+      console.log(
+        `Android ${config.displayName}: removing checkout Git metadata; ${Math.floor((Date.now() - cleanupStarted) / 1000)}s elapsed`
+      );
+    }, 5000);
+    try {
+      await fs.promises.rm(checkout, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 500,
+      });
+    } finally {
+      clearInterval(cleanupProgress);
+    }
+    const built: AndroidWorkspace['projects'] = [];
+    // No index is started until every manifest checkout has succeeded.
+    console.log(
+      `Android ${config.displayName}: downloads complete; indexing ${downloaded.length} projects`
+    );
+    for (const { project, commit, id, treeRoot } of downloaded)
+      built.push(
+        await indexAndroidProject(
+          config,
+          { ...project, commit, id, tree: androidFileTree(treeRoot) },
+          path.join(stage, 'projects', id)
+        )
+      );
     const lock: AndroidWorkspaceLock = {
       version: 1,
       owner: config.owner,
@@ -240,15 +233,11 @@ export async function buildAndroidWorkspace(
         commit,
       })),
     };
-    const snapshot = createHash('sha256')
-      .update(JSON.stringify({ lock, format: 1 }))
-      .digest('hex');
-    const manifestStage = path.join(stage, 'manifest');
-    copyManifestSource(manifestRoot, manifestStage);
+    const snapshot = getAndroidSnapshotId(lock);
     const aliases = built.flatMap((project) =>
       project.mappings.map((mapping) => ({
         path: mapping.dest,
-        target: `${project.path}/${mapping.src}`,
+        target: mapping.src === '.' ? project.path : `${project.path}/${mapping.src}`,
       }))
     );
     const workspace: AndroidWorkspace = {
@@ -260,14 +249,15 @@ export async function buildAndroidWorkspace(
     };
     androidSourceTree(workspace); // Reject conflicting mounts before publishing.
     for (const alias of aliases) {
-      const project = built.find((entry) => alias.target.startsWith(`${entry.path}/`));
+      const project = built.find(
+        (entry) => alias.target === entry.path || alias.target.startsWith(`${entry.path}/`)
+      );
       if (
         !project ||
         !fs.existsSync(path.join(stage, 'projects', project.id, 'tree', alias.target))
       )
         throw new Error(`Missing Android mapping source: ${alias.target}`);
     }
-    const output = path.join(manifestRoot, 'android');
     fs.mkdirSync(path.join(output, 'snapshots'), { recursive: true });
     const snapshotPath = path.join(output, 'snapshots', snapshot);
     if (!fs.existsSync(snapshotPath)) fs.renameSync(stage, snapshotPath);
@@ -281,21 +271,6 @@ export async function buildAndroidWorkspace(
     fs.renameSync(pointer, path.join(output, 'workspace.json'));
     return workspace;
   } finally {
-    fs.rmSync(temporary, { recursive: true, force: true });
+    fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   }
 }
-async function main() {
-  const args = process.argv.slice(2);
-  const only = args.find((arg) => arg.startsWith('--only='))?.slice(7);
-  const configs = CURATED_REPOS.filter(
-    (config) => config.androidWorkspace && (!only || `${config.owner}/${config.repo}` === only)
-  );
-  if (!configs.length) throw new Error('No matching Android workspace');
-  for (const config of configs)
-    await buildAndroidWorkspace(config, { refresh: args.includes('--refresh') });
-}
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  main().catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });

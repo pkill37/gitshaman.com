@@ -35,7 +35,8 @@ export function getStructuralSearch(
       if (response.status === 404) return null;
       if (!response.ok) throw new Error(`Structural index unavailable (${response.status})`);
       const manifest = await response.json();
-      if (manifest.version !== 2) throw new Error('Incompatible structural index.');
+      if (manifest.version !== 2 && manifest.version !== 3)
+        throw new Error('Incompatible structural index.');
       return new BrowserEngine(base);
     })();
     sources.set(base, source);

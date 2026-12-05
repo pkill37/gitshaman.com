@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gitshaman · Loaded source</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="panel.js"></script>
+  </head>
+  <body>
+    <header>
+      <span class="brand">Gitshaman / DevTools</span>
+      <h1>From running code to source.</h1>
+    </header>
+    <p>
+      Inspect loaded JavaScript, CSS, and source maps. Find GitHub references and search for symbols
+      or Web APIs such as fetch, WebSocket, or indexedDB.
+    </p>
+    <form id="scan-form">
+      <label for="query">Find in loaded source (optional, literal text)</label>
+      <div class="toolbar">
+        <input id="query" type="search" maxlength="200" placeholder="WebSocket, authenticate, …" />
+        <button id="scan" type="submit">Inspect source</button>
+        <button id="export" type="button" disabled>Export report</button>
+      </div>
+    </form>
+    <p id="status" role="status" aria-live="polite">
+      Ready. Inspection runs only when you request it.
+    </p>
+    <main id="results" aria-label="Source inspection results"></main>
+    <footer>
+      Local inspection · No uploads · No source-map downloads<br />Repository links are clues, not
+      verified dependencies. Up to 150 resources and the first 1,000,000 characters per resource are
+      inspected. Export includes matching snippets; review it before sharing.
+    </footer>
+  </body>
+</html>

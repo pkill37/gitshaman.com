@@ -2,11 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { CODE_INDEX_VERSION } from '../../../src/lib/code-index';
-import { readJson, readConfig, sha256, safeRelative } from './repository';
+import { readJson, sha256, safeRelative } from './repository';
 import { currentGeneration } from './analysis';
-import { embeddingSignature, validateVectors } from './embeddings';
 import type { EngineManifest, EngineDocument, BlockReference } from '../../engine/src/types';
-import { verifyVectorIndex } from './vector-index';
 
 function verifyEngine(directory: string, signature: string): number {
   const engine = path.join(directory, 'engine');
@@ -75,35 +73,19 @@ export function verify(root: string, dist: string): Record<string, unknown> {
   const index = new Database(path.join(directory, 'code-index.sqlite'), { readonly: true });
   let retrieval: InstanceType<typeof Database> | undefined;
   try {
-    retrieval = new Database(path.join(directory, 'retrieval.sqlite'), { readonly: true });
-    for (const db of [index, retrieval])
+    if (snapshot.version === 1)
+      retrieval = new Database(path.join(directory, 'retrieval.sqlite'), { readonly: true });
+    for (const db of retrieval ? [index, retrieval] : [index])
       if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok')
         throw new Error('SQLite integrity check failed. Run analyze --force.');
     const metadata = index.prepare('SELECT Version, BuildSignature FROM Metadata').get();
     if (metadata?.Version !== CODE_INDEX_VERSION || metadata.BuildSignature !== snapshot.signature)
       throw new Error('Index metadata does not match the snapshot. Run analyze --force.');
-    const vectors = retrieval.prepare('SELECT Vector FROM Vectors').all();
-    const embedding = retrieval.prepare('SELECT * FROM EmbeddingMetadata').get();
-    const count = Number(retrieval.prepare('SELECT count(*) AS count FROM Chunks').get()?.count);
-    const nativeVectors =
-      snapshot.version === 2 ? verifyVectorIndex(directory, readConfig(root), count) : null;
-    if (snapshot.version === 2 && vectors.length)
-      throw new Error('Unexpected legacy vectors in a native snapshot. Run gitshaman embed.');
-    if (embedding) {
-      if (embedding.Signature !== embeddingSignature(readConfig(root)) || vectors.length !== count)
-        throw new Error('Embeddings are incompatible or incomplete. Run gitshaman embed.');
-      validateVectors(
-        vectors.map((row) => JSON.parse(String(row.Vector))),
-        count,
-        Number(embedding.Dimension)
-      );
-    } else if (vectors.length) throw new Error('Embedding metadata is missing.');
     return {
       ok: true,
       assets: Object.keys(manifest).length,
       indexVersion: CODE_INDEX_VERSION,
       nativeBlocks,
-      embeddings: embedding || nativeVectors ? 'ready' : 'unavailable',
     };
   } finally {
     index.close();

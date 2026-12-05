@@ -1,5 +1,5 @@
 interface ExplorerIconProps {
-  kind?: 'file' | 'folder' | 'folder-open' | 'warning' | 'book' | 'book-closed' | 'graph';
+  kind?: 'file' | 'folder' | 'folder-open' | 'warning' | 'book' | 'book-closed';
   size?: number;
 }
 
@@ -17,14 +17,7 @@ export default function ExplorerIcon({ kind = 'file', size = 16 }: ExplorerIconP
       aria-hidden="true"
       style={{ flexShrink: 0, verticalAlign: 'middle' }}
     >
-      {kind === 'graph' ? (
-        <>
-          <circle cx="6" cy="6" r="3" />
-          <circle cx="18" cy="6" r="3" />
-          <circle cx="12" cy="18" r="3" />
-          <path d="M9 6h6M7.5 8.6l3 6.8m6-6.8-3 6.8" />
-        </>
-      ) : kind === 'book-closed' ? (
+      {kind === 'book-closed' ? (
         <>
           <path d="M5 21a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h15v18H5Z" />
           <path d="M3 17h17M7 3v14" />

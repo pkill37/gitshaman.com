@@ -5,6 +5,13 @@ import { CURATED_REPOS, parseArgs, selectRepos } from '../scripts/download-repos
 const select = (...args: string[]) => selectRepos(parseArgs(args));
 const names = (repos: typeof CURATED_REPOS) => repos.map((repo) => `${repo.owner}/${repo.repo}`);
 
+test('refresh is opt-in and preserves Android repository selection', () => {
+  assert.equal(parseArgs([]).refresh, false);
+  assert.equal(parseArgs(['--refresh']).refresh, true);
+  assert.deepEqual(select('--android', '--refresh'), select('--android'));
+  assert.deepEqual(names(select('--refresh', '--only=LineageOS/android')), ['LineageOS/android']);
+});
+
 test('Android sync selects AOSP and both distributions and excludes other curated repositories', () => {
   assert.deepEqual(names(select('--android')), [
     'aosp-mirror/platform_manifest',

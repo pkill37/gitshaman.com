@@ -23,8 +23,6 @@ type GitHubConfig = {
   owner: string;
   repo: string;
   branch: string;
-  apiBase: string;
-  rawBase: string;
   corpusSourceMode: CuratedRepoSourceMode;
 };
 

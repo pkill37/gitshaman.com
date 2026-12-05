@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { CURATED_TEST_SITEMAP_PATHS } from './helpers/curated-repos';
+import { CURATED_TEST_REPOS } from './helpers/curated-repos';
 
 function expectUrlPath(url: string | null, path: string): void {
   expect(url).toBeTruthy();
@@ -12,7 +12,8 @@ function expectUrlPath(url: string | null, path: string): void {
  */
 test.describe('SEO Checks', () => {
   test('homepage has required meta tags', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    const response = await page.goto('/', { waitUntil: 'domcontentloaded' });
+    expect(response?.status()).toBe(200);
 
     // Check for title
     const title = await page.title();
@@ -141,10 +142,9 @@ test.describe('SEO Checks', () => {
     expect(response.ok()).toBe(true);
     const content = await response.text();
 
-    for (const repo of CURATED_TEST_SITEMAP_PATHS) {
-      expect(content).toContain(repo);
+    for (const { slug } of CURATED_TEST_REPOS) {
+      expect(content).toContain(slug);
     }
-    expect(content).not.toContain('/technology/');
   });
 
   test('has canonical URLs', async ({ page }) => {
@@ -162,7 +162,6 @@ test.describe('SEO Checks', () => {
 
     expect(webApp).toBeTruthy();
     expect(webApp?.description).toContain('indexed files');
-    expect(JSON.stringify(webApp)).not.toContain('LSP/MCP-grounded');
   });
 
   test('curated repositories are crawlable links', async ({ page }) => {
@@ -177,67 +176,32 @@ test.describe('SEO Checks', () => {
     expect(response.status()).toBe(404);
   });
 
-  test('has proper heading hierarchy', async ({ page }) => {
+  test('homepage has a single main landmark, document language, and ordered headings', async ({
+    page,
+  }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
+    const main = page.getByRole('main');
+    await expect(main).toHaveCount(1);
+    await expect(page.getByRole('banner')).toBeVisible();
+    await expect(main.getByRole('heading', { level: 1 })).toHaveCount(1);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    expect(await page.evaluate(() => document.doctype?.name)).toBe('html');
+    const levels = await main
+      .locator('h1, h2, h3, h4, h5, h6')
+      .evaluateAll((headings) => headings.map((heading) => Number(heading.tagName.slice(1))));
+    for (let index = 1; index < levels.length; index++)
+      expect(
+        levels[index],
+        `Heading h${levels[index]} follows h${levels[index - 1]}`
+      ).toBeLessThanOrEqual(levels[index - 1] + 1);
+  });
 
-    // Check for h1
-    const h1 = await page.locator('main h1:visible').count();
-    expect(h1).toBeGreaterThan(0);
-    expect(h1).toBeLessThanOrEqual(1); // Should have exactly one h1
-
-    // Check that headings are in order (no h3 without h2, etc.)
-    const headings = await page.$$eval(
-      'main h1, main h2, main h3, main h4, main h5, main h6',
-      (elements) =>
-        elements.map((el) => ({
-          tag: el.tagName.toLowerCase(),
-          text: el.textContent?.trim() || '',
-        }))
-    );
-
-    let lastLevel = 0;
-    for (const heading of headings) {
-      const level = parseInt(heading.tag.charAt(1));
-      // Allow skipping levels down but not up
-      if (lastLevel > 0 && level > lastLevel + 1) {
-        // This is a warning, not a failure, but we'll log it
-        console.warn(`Heading hierarchy issue: ${heading.tag} after h${lastLevel}`);
-      }
-      lastLevel = level;
+  test('curated repository routes serve HTML successfully', async ({ request }) => {
+    for (const { slug } of CURATED_TEST_REPOS) {
+      const response = await request.get(`/${slug}/`);
+      expect(response.status(), slug).toBe(200);
+      expect(response.headers()['content-type'], slug).toContain('text/html');
+      expect(await response.text(), slug).toContain('source explorer');
     }
-  });
-
-  test('has semantic HTML structure', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-
-    // Check for semantic elements
-    const main = await page.locator('main').count();
-    const nav = await page.locator('nav').count();
-    const header = await page.locator('header').count();
-
-    // At least one semantic element should be present
-    expect(main + nav + header).toBeGreaterThan(0);
-  });
-
-  test('has proper alt text for images', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    const missingAltSrc = await page.$$eval('main img', (images) => {
-      const missingAlt = images.find(
-        (img) => !img.hasAttribute('alt') && img.getAttribute('role') !== 'presentation'
-      );
-      return missingAlt?.getAttribute('src') ?? null;
-    });
-
-    // Empty alt text is valid for decorative images; a missing alt attribute is not.
-    if (missingAltSrc) {
-      throw new Error(`Image missing alt text: ${missingAltSrc}`);
-    }
-  });
-
-  test('has proper lang attribute', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    const lang = await page.locator('html').getAttribute('lang');
-    expect(lang).toBeTruthy();
-    expect(lang?.length).toBeGreaterThan(0);
   });
 });

@@ -39,8 +39,7 @@ import {
   resolveCorpusPathFromKnownFiles,
   type CuratedRepoSourceMode,
 } from '@/lib/repo-static';
-import { normalizeCuratedRepoSourceMode } from '@/lib/curated-content-url';
-import { getStoredCuratedRepoSourceMode } from '@/lib/repository-preferences';
+import { getDefaultCuratedRepoSourceMode } from '@/lib/curated-content-url';
 import {
   buildSearchOccurrences,
   CODE_INDEX_SEARCH_RESULT_LIMIT,
@@ -253,8 +252,7 @@ export default function RepositoryWorkspaceExplorer({
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [tabsRestored, setTabsRestored] = useState<boolean>(false);
 
-  const [localFileSourceMode] = useState<CuratedRepoSourceMode>(getStoredCuratedRepoSourceMode);
-  const fileSourceMode = normalizeCuratedRepoSourceMode(sourceMode ?? localFileSourceMode);
+  const fileSourceMode = sourceMode ?? getDefaultCuratedRepoSourceMode();
   const editorTheme = workspaceTheme === 'light' ? 'vs' : 'vs-dark';
   const [androidSource, setAndroidSource] = useState<AndroidWorkspaceSource | null>(null);
   const [androidProject, setAndroidProject] = useState('');
@@ -1987,10 +1985,7 @@ export default function RepositoryWorkspaceExplorer({
               <div className="vscode-empty-state">
                 <div className="workspace-mobile-empty">
                   <h2>Choose where to explore</h2>
-                  <p>
-                    Browse this repository, open the guide, or follow a relationship in your
-                    exploration graph.
-                  </p>
+                  <p>Browse this repository or open the guide.</p>
                   <button type="button" onClick={() => setMobileView('explorer')}>
                     Browse files
                   </button>

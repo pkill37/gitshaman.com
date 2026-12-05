@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
-import { buildCodeIndex } from '../scripts/code-index-builder';
+import { buildNativeCodeIndex } from '../scripts/native-code-index';
 import { enrichCodeIndexWithClangd } from '../scripts/clangd-semantic-index';
 import { prepareCompilationDatabase } from '../scripts/compilation-database';
 
@@ -28,11 +28,11 @@ for (const mode of ['absent', 'prepare', 'outgoing', 'fatal', 'supported']) {
     });
     fs.writeFileSync(root + '/main.c', 'int main(void) { return 0; }');
     const logger = { log() {}, warn() {} };
-    const index = buildCodeIndex(
+    const index = await buildNativeCodeIndex(
       root,
       [{ name: 'main.c', path: 'main.c', type: 'file' }],
       'test',
-      logger
+      { logger }
     );
     const stats = await enrichCodeIndexWithClangd(root, index.dbPath, logger);
     assert.equal(stats.status, mode === 'fatal' ? 'unavailable' : 'partial', stats.detail);
@@ -70,11 +70,11 @@ test('clangd analyzes generated commands and reports partial coverage', async (t
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.writeFileSync(path.join(root, 'main.c'), 'int main(void) { return 0; }');
   const logger = { log() {}, warn() {} };
-  const index = buildCodeIndex(
+  const index = await buildNativeCodeIndex(
     root,
     [{ name: 'main.c', path: 'main.c', type: 'file' }],
     'test',
-    logger
+    { logger }
   );
   const stats = await enrichCodeIndexWithClangd(root, index.dbPath, logger);
   assert.equal(stats.status, 'partial', stats.detail);

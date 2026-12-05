@@ -9,11 +9,12 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 
 import { loadDeployEnv } from './deploy-env';
-import { getCorpusBuildSignature, type CorpusBuildTreeNode } from './corpus-build-signature';
+import { positiveIntegerEnv } from './corpus-runtime';
+import { getCorpusBuildSignature, type CorpusBuildTreeNode } from './corpus-manifest';
 import { CORPUS_REPOS_DIR } from './static-asset-paths';
 import { CURATED_REPOS } from '../src/lib/curated-repos';
 import { runPhase } from './tqdm';
-import { checkAndroidWorkspace } from './check-android-workspace';
+import { inspectRepoCorpusState } from './corpus-state';
 import {
   scanArtifacts,
   selectUploads,
@@ -57,7 +58,7 @@ export type DeploymentManifest = CanonicalDeploymentPayload & {
   generatedAt: string;
 };
 
-export function fail(message: string): never {
+function fail(message: string): never {
   console.error(`\nERROR: ${message}\n`);
   process.exit(1);
 }
@@ -141,11 +142,6 @@ function captureAws(args: string[], env: DeployEnv): Promise<string> {
   });
 }
 
-export function ensureOutDir(): void {
-  if (!fs.existsSync(path.join(process.cwd(), 'out')))
-    fail('The `out/` directory does not exist. Run `npm run build` first.');
-}
-
 function ensureDir(dirPath: string, label: string): void {
   if (!fs.existsSync(dirPath))
     fail(`The ${label} directory does not exist at ${dirPath}. Run the corpus build first.`);
@@ -157,38 +153,6 @@ export function buildRepoBucketPrefix(
 ): string {
   return `s3://${bucketName}/repos/${repo.owner}/${repo.repo}/${repo.revision}/`;
 }
-export function buildRepoManifestKey(repo: {
-  owner: string;
-  repo: string;
-  revision: string;
-}): string {
-  return `repos/${repo.owner}/${repo.repo}/${repo.revision}/repo-manifest.json`;
-}
-export function buildRepoCodeIndexKey(repo: {
-  owner: string;
-  repo: string;
-  revision: string;
-}): string {
-  return `repos/${repo.owner}/${repo.repo}/${repo.revision}/code-index.sqlite`;
-}
-export function buildRepoRequiredArtifactKeys(repo: {
-  owner: string;
-  repo: string;
-  revision: string;
-}): string[] {
-  return [buildRepoManifestKey(repo), buildRepoCodeIndexKey(repo)];
-}
-export function buildDeploymentManifestKey(): string {
-  return DEPLOYMENT_MANIFEST_KEY;
-}
-
-function stableJson(value: unknown): string {
-  return JSON.stringify(value);
-}
-function sha256(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
-}
-
 export function buildCanonicalDeploymentPayload(
   repositories: Array<{
     id: string;
@@ -207,7 +171,7 @@ export function buildCanonicalDeploymentPayload(
   };
 }
 export function computeDeploymentSignature(payload: CanonicalDeploymentPayload): string {
-  return sha256(stableJson(payload));
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 export function buildDeploymentManifest(
   payload: CanonicalDeploymentPayload,
@@ -222,19 +186,11 @@ export function buildDeploymentManifest(
   };
 }
 
-function readPositiveIntEnv(name: string, fallback: number): number {
-  const raw = process.env[name]?.trim();
-  if (!raw) return fallback;
-  const value = Number.parseInt(raw, 10);
-  if (!Number.isFinite(value) || value < 1)
-    fail(`Invalid ${name}: expected a positive integer, received "${raw}"`);
-  return value;
-}
 function retryAttempts(): number {
-  return readPositiveIntEnv('R2_DEPLOY_RETRY_ATTEMPTS', DEFAULT_R2_RETRY_ATTEMPTS);
+  return positiveIntegerEnv('R2_DEPLOY_RETRY_ATTEMPTS', DEFAULT_R2_RETRY_ATTEMPTS);
 }
 function retryDelay(): number {
-  return readPositiveIntEnv('R2_DEPLOY_RETRY_BASE_DELAY_MS', DEFAULT_R2_RETRY_BASE_DELAY_MS);
+  return positiveIntegerEnv('R2_DEPLOY_RETRY_BASE_DELAY_MS', DEFAULT_R2_RETRY_BASE_DELAY_MS);
 }
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -353,38 +309,33 @@ function verifyArtifacts(
 
 export async function runAwsSync(
   env: DeployEnv,
-  options: { repositories?: Repo[]; manifestKey?: string } = {}
+  options: {
+    repositories?: Repo[];
+    manifestKey?: string;
+    preserveExistingRepositories?: boolean;
+  } = {}
 ): Promise<void> {
   const started = Date.now();
   const selected = options.repositories ?? CURATED_REPOS;
   const manifestKey = options.manifestKey ?? DEPLOYMENT_MANIFEST_KEY;
   ensureDir(CORPUS_REPOS_DIR, 'corpus repos');
-  const repositories = selected.map((repo) => {
-    const dir = path.join(CORPUS_REPOS_DIR, repo.owner, repo.repo, repo.revision);
-    if (repo.androidWorkspace) {
-      try {
-        checkAndroidWorkspace(repo, CORPUS_REPOS_DIR);
-      } catch (error) {
+  const repositories = await Promise.all(
+    selected.map(async (repo) => {
+      const dir = path.join(CORPUS_REPOS_DIR, repo.owner, repo.repo, repo.revision);
+      const state = await inspectRepoCorpusState(dir, repo);
+      if (!state.sourceCurrent || !state.indexCurrent)
         throw new Error(
-          `Cannot deploy incomplete Android workspace ${repo.owner}/${repo.repo}. Run npm run repo:sync -- --only=${repo.owner}/${repo.repo} first.`,
-          { cause: error }
+          `Cannot deploy ${repo.androidWorkspace ? 'incomplete Android workspace' : 'stale or incomplete corpus'} ${repo.owner}/${repo.repo}. Run npm run corpus:sync -- --only=${repo.owner}/${repo.repo} first.`
         );
-      }
-    }
-    for (const file of ['repo-manifest.json', 'code-index.sqlite']) {
-      if (!fs.existsSync(path.join(dir, file)))
-        fail(
-          `Missing local corpus artifact: ${path.join(dir, file)}. Run npm run corpus:sync first.`
-        );
-    }
-    return {
-      id: repo.id,
-      owner: repo.owner,
-      repo: repo.repo,
-      revision: repo.revision,
-      buildSignature: localRepoSignature(repo),
-    };
-  });
+      return {
+        id: repo.id,
+        owner: repo.owner,
+        repo: repo.repo,
+        revision: repo.revision,
+        buildSignature: localRepoSignature(repo),
+      };
+    })
+  );
   runAwsCommand(
     ['s3api', 'head-bucket', '--bucket', env.bucketName],
     env,
@@ -534,10 +485,30 @@ export async function runAwsSync(
         );
       }
     }),
-    readPositiveIntEnv('R2_SYNC_CONCURRENCY', DEFAULT_R2_SYNC_CONCURRENCY)
+    positiveIntegerEnv('R2_SYNC_CONCURRENCY', DEFAULT_R2_SYNC_CONCURRENCY)
   );
-  const manifest = buildDeploymentManifest(buildCanonicalDeploymentPayload(repositories), counts);
   const previousManifest = (await readRemoteJson(env, manifestKey)) as DeploymentManifest | null;
+  if (options.preserveExistingRepositories && previousManifest) {
+    if (
+      previousManifest.schemaVersion !== DEPLOYMENT_MANIFEST_SCHEMA_VERSION ||
+      !Array.isArray(previousManifest.repositories)
+    )
+      throw new Error(`Invalid deployment manifest: ${manifestKey}`);
+    const selectedIds = new Set(repositories.map((repo) => repo.id));
+    for (const repo of previousManifest.repositories) {
+      if (selectedIds.has(repo.id)) continue;
+      // Other batches need no local checkout: their verified inventories contain
+      // the artifact counts for the already-published revision.
+      const inventory = await readPublishedInventory(
+        env,
+        `deployments/inventory/${repo.owner}/${repo.repo}/${repo.revision}.json`
+      );
+      repositories.push(repo);
+      counts.corpusFiles += Object.keys(inventory).length;
+      counts.corpusBytes += Object.values(inventory).reduce((sum, file) => sum + file.size, 0);
+    }
+  }
+  const manifest = buildDeploymentManifest(buildCanonicalDeploymentPayload(repositories), counts);
   // generatedAt records a manifest change, not each invocation of deploy.
   if (previousManifest && typeof previousManifest.generatedAt === 'string') {
     manifest.generatedAt = previousManifest.generatedAt;

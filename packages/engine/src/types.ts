@@ -38,9 +38,9 @@ export interface EngineQuery {
   scope?: string;
   sourcePath?: string;
   line?: number;
-  mode?: 'entities' | 'structural' | 'hybrid' | 'definition' | 'references' | 'callers' | 'callees';
+  mode?: 'entities' | 'structural' | 'definition' | 'references' | 'callers' | 'callees';
 }
-export interface EngineHit {
+interface EngineHit {
   id: string;
   path: string;
   name: string;
@@ -73,14 +73,23 @@ export interface EngineStats {
   parsedFiles: number;
   reusedFiles: number;
   diagnosticFiles: number;
+  skippedFiles?: number;
+  sourceBytes?: number;
   durationMs: number;
+  parseAndInsertMs?: number;
+  resolveMs?: number;
+  artifactsMs?: number;
 }
 export interface BlockReference {
   hash: string;
   size: number;
 }
+interface BlockPack {
+  data: string;
+  index: BlockReference;
+}
 export interface EngineManifest {
-  version: 2;
+  version: 2 | 3;
   extractor: string;
   signature: string;
   documentCount: number;
@@ -90,6 +99,7 @@ export interface EngineManifest {
   documents: Record<string, BlockReference>;
   graph: Record<string, BlockReference>;
   entities?: BlockReference;
+  packs?: Record<string, BlockPack>;
   stats: EngineStats;
 }
 export type EnginePostings = Record<string, Array<[string, number]>>;

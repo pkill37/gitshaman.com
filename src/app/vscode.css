@@ -21,8 +21,6 @@
   --vscode-text-warning: #efc66f;
   --vscode-text-success: #63d8c9;
 
-  --vscode-sidebar-width: 300px;
-
   /* Syntax highlighting */
   --syntax-keyword: #a78bfa;
   --syntax-string: #e7a77c;
@@ -95,60 +93,6 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.vscode-sidebar-header {
-  background: var(--vscode-bg-secondary);
-}
-
-.sidebar-tabs {
-  display: flex;
-  gap: 0;
-}
-
-.sidebar-tab {
-  flex: 1;
-  padding: 10px 12px;
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  color: var(--vscode-text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.sidebar-tab:hover {
-  background: var(--vscode-bg-hover);
-  color: var(--vscode-text-primary);
-}
-
-.sidebar-tab.active {
-  color: var(--vscode-text-primary);
-  border-bottom-color: var(--repo-accent, var(--vscode-text-accent));
-  background: var(--vscode-bg-secondary);
-}
-
-.sidebar-view {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.sidebar-view-title {
-  padding: 8px 12px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--vscode-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border-bottom: 1px solid var(--vscode-border);
-  background: var(--vscode-bg-tertiary);
 }
 
 .vscode-sidebar-content {
@@ -821,21 +765,6 @@
   min-height: 0;
 }
 
-.vscode-editor-header {
-  background: var(--vscode-bg-primary);
-  padding: 8px 16px;
-  color: var(--vscode-text-secondary);
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.vscode-code-content {
-  padding: 0;
-  background: var(--vscode-bg-primary);
-}
-
 /* Monaco Editor specific styles */
 .vscode-editor .monaco-editor,
 .vscode-editor .monaco-editor .overflow-guard,
@@ -1189,44 +1118,14 @@
 }
 
 .cursor-statusbar-link,
-.cursor-statusbar-source,
 .cursor-statusbar-button {
   cursor: pointer;
 }
 
 .cursor-statusbar-link:focus-visible,
-.cursor-statusbar-source:focus-within,
 .cursor-statusbar-button:focus-visible {
   outline: 1px solid rgba(255, 255, 255, 0.75);
   outline-offset: -1px;
-}
-
-.cursor-statusbar-source {
-  gap: 5px;
-}
-
-.cursor-statusbar-source select {
-  height: 18px;
-  width: 52px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 11px;
-  padding: 0 14px 0 0;
-  outline: none;
-  opacity: 0.92;
-  cursor: pointer;
-}
-
-.cursor-statusbar-source select:hover,
-.cursor-statusbar-source select:focus {
-  opacity: 1;
-}
-
-.cursor-statusbar-source option {
-  color: var(--vscode-text-primary);
-  background: var(--vscode-bg-primary);
 }
 
 .cursor-statusbar-button {
@@ -1244,13 +1143,6 @@
 .cursor-statusbar-icon {
   font-size: 12px;
   opacity: 0.9;
-}
-
-.cursor-statusbar-share-icon {
-  width: 13px;
-  height: 13px;
-  fill: currentColor;
-  flex-shrink: 0;
 }
 
 .cursor-statusbar-text {
@@ -1358,20 +1250,6 @@
   font-weight: 500;
 }
 
-.shaman-wordmark-path {
-  color: var(--vscode-text-secondary);
-  font-weight: 500;
-  letter-spacing: 0;
-}
-
-.shaman-brandbar-primary {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-  overflow: hidden;
-}
-
 .shaman-brandbar-context {
   display: flex;
   align-items: center;
@@ -1384,89 +1262,10 @@
   text-overflow: ellipsis;
 }
 
-.shaman-brandbar-actions {
-  flex-shrink: 0;
-  overflow: visible;
-}
-
 .shaman-sigil {
   color: #56d6c9;
   font-size: 16px;
   text-shadow: 0 0 10px rgba(86, 214, 201, 0.5);
-}
-
-.shaman-brandbar-ref {
-  overflow: hidden;
-  color: #f2c46d;
-  text-overflow: ellipsis;
-}
-
-.shaman-share-menu-wrap {
-  position: relative;
-  flex-shrink: 0;
-}
-
-.shaman-share-menu-wrap--statusbar {
-  display: flex;
-  align-items: center;
-}
-
-.shaman-header-action {
-  border: 1px solid var(--vscode-border);
-  border-radius: 3px;
-  background: transparent;
-  color: var(--vscode-text-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: 11px;
-  line-height: 1;
-  padding: 4px 8px;
-}
-
-.shaman-header-action:hover,
-.shaman-header-action:focus-visible {
-  border-color: var(--repo-accent, var(--vscode-text-accent, #0078d4));
-  background: var(--vscode-bg-hover);
-  color: var(--vscode-text-primary);
-  outline: none;
-}
-
-.shaman-share-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 1000;
-  min-width: 140px;
-  border: 1px solid var(--vscode-border);
-  border-radius: 4px;
-  background: var(--vscode-bg-secondary);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  padding: 4px;
-}
-
-.shaman-share-menu--statusbar {
-  top: auto;
-  bottom: calc(100% + 6px);
-}
-
-.shaman-share-menu button {
-  display: block;
-  width: 100%;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--vscode-text-primary);
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  padding: 6px 10px;
-  text-align: left;
-}
-
-.shaman-share-menu button:hover,
-.shaman-share-menu button:focus-visible {
-  background: var(--vscode-bg-hover);
-  outline: none;
 }
 
 @media (max-width: 640px) {

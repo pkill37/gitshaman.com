@@ -5,13 +5,12 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { buildEngine, NativeEngine } from '../packages/engine/src/native';
 import { StaticEngine } from '../packages/engine/src/static';
-import { WasmEngine } from '../packages/engine/src/wasm';
+import { QueryRuntime } from '../packages/engine/src/retrieval';
 import type { EngineManifest } from '../packages/engine/src/types';
 import { sha256 } from '../packages/cli/src/repository';
 import { cliFixture } from './helpers/cli-fixture';
 import { analyze, currentGeneration } from '../packages/cli/src/analysis';
-import { callTool } from '../packages/cli/src/mcp';
-import { ndcg, percentile, precisionRecall } from '../scripts/bench/metrics';
+import { queryRepository } from '../packages/cli/src/query';
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gitshaman-engine-'));
@@ -37,7 +36,7 @@ const withoutRuntime = (value: unknown) => {
   return result;
 };
 
-test('native and WASM retrieve the same cited context, respect token budgets, and reject corrupt blocks', async (t) => {
+test('Node and browser readers retrieve the same cited context, respect token budgets, and reject corrupt blocks', async (t) => {
   const root = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const output = path.join(root, 'index');
@@ -45,9 +44,9 @@ test('native and WASM retrieve the same cited context, respect token budgets, an
   assert.ok(manifest.stats.symbolCount >= 8);
   const native = new NativeEngine();
   t.after(() => native.close());
-  const wasm = await WasmEngine.create(fs.readFileSync('packages/engine/dist/engine.wasm'));
+  const runtime = new QueryRuntime();
   let reads = 0;
-  const browser = new StaticEngine(manifest, wasm, async (hash) => {
+  const browser = new StaticEngine(manifest, runtime, async (hash) => {
     reads++;
     return fs.readFileSync(path.join(output, 'blocks', hash));
   });
@@ -86,7 +85,7 @@ test('native and WASM retrieve the same cited context, respect token budgets, an
   const before = reads;
   await browser.query({ query: 'authenticate', maxTokens: 128 });
   assert.equal(reads, before, 'a repeated query reuses verified blocks');
-  const corrupt = new StaticEngine(manifest, wasm, async () => new Uint8Array([1, 2, 3]));
+  const corrupt = new StaticEngine(manifest, runtime, async () => new Uint8Array([1, 2, 3]));
   await assert.rejects(corrupt.query({ query: 'authenticate' }), /checksum/);
 });
 
@@ -132,12 +131,15 @@ test('incremental parse reuse and fresh rebuilds produce identical semantic bloc
   assert.equal(warm.stats.reusedFiles, 2);
 });
 
-test('native generations default to no embeddings, preserve old snapshots, and expose read-only agent tools', async (t) => {
+test('native generations preserve old snapshots and return cited queries', async (t) => {
   const root = cliFixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const first = await analyze(root);
   assert.equal(first.version, 2);
-  assert.equal(first.embeddings, 'skipped');
+  assert.equal(
+    fs.existsSync(path.join(currentGeneration(root).directory, 'retrieval.sqlite')),
+    false
+  );
   const current = currentGeneration(root);
   const previous = fs.readFileSync(path.join(current.directory, 'source/src/auth.ts'), 'utf8');
   fs.appendFileSync(
@@ -150,35 +152,15 @@ test('native generations default to no embeddings, preserve old snapshots, and e
     fs.readFileSync(path.join(current.directory, 'source/src/auth.ts'), 'utf8'),
     previous
   );
-  const answer = (await callTool(root, 'query', { query: 'authenticate', maxTokens: 128 })) as {
+  const answer = (await queryRepository(root, { query: 'authenticate', maxTokens: 128 })) as {
     tokens: number;
     results: unknown[];
   };
   assert.ok(answer.results.length);
   assert.ok(answer.tokens <= 128);
-  await assert.rejects(callTool(root, 'read', { path: '../gitshaman.json' }), /relative/);
-  await assert.rejects(callTool(root, 'read', { path: '.env' }), /excluded|relative/);
-  await assert.rejects(
-    callTool(root, 'query', { query: 'authenticate', maxTokens: -1 }),
-    /maxTokens/
-  );
-  const source = (await callTool(root, 'read', {
-    path: 'src/auth.ts',
-    startLine: 1,
-    endLine: 3,
-  })) as { snapshot: string; content: string };
-  assert.equal(source.snapshot, second.signature);
-  assert.match(source.content, /authenticate/);
   const pointer = fs.readFileSync(path.join(root, '.gitshaman/current.json'), 'utf8');
   await assert.rejects(analyze(root, { force: true, signal: AbortSignal.abort() }));
   assert.equal(fs.readFileSync(path.join(root, '.gitshaman/current.json'), 'utf8'), pointer);
-});
-
-test('benchmark metrics account for ranking and no-answer precision', () => {
-  assert.equal(ndcg([3, 2], [3, 2]), 1);
-  assert.ok(ndcg([2, 3], [3, 2]) < 1);
-  assert.equal(percentile([3, 1, 2], 0.95), 3);
-  assert.deepEqual(precisionRecall(0, 1, 0), { precision: 0, recall: 1 });
 });
 
 test('all nine source grammars extract definitions without a model', async (t) => {
@@ -256,62 +238,7 @@ test(
   }
 );
 
-test('SQ8 vector storage preserves nearest-neighbor recall and detects corrupt matrices', async (t) => {
-  const root = fixture();
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const output = path.join(root, 'index');
-  const manifest = await buildEngine(input(root, output));
-  const docs = Object.values(manifest.documents).flatMap(
-    (reference) =>
-      JSON.parse(fs.readFileSync(path.join(output, 'blocks', reference.hash), 'utf8')) as Array<{
-        id: string;
-        name: string;
-        path: string;
-      }>
-  );
-  const target = docs.find((doc) => doc.path === 'auth.c' && doc.name === 'authenticate')!;
-  const raw = path.join(root, 'vectors.raw');
-  const matrix = Buffer.concat(
-    docs.map((doc, index) => {
-      const bytes = Buffer.alloc(44);
-      Buffer.from(doc.id, 'hex').copy(bytes);
-      [doc.id === target.id ? 1 : -1, index / docs.length, 0.25].forEach((value, offset) =>
-        bytes.writeFloatLE(value, 32 + offset * 4)
-      );
-      return bytes;
-    })
-  );
-  fs.writeFileSync(raw, matrix);
-  const engine = new NativeEngine();
-  t.after(() => engine.close());
-  const vectors = path.join(root, 'vectors.bin');
-  const index = await engine.request<{ hash: string; bytes: number; clusters: number }>({
-    op: 'vectors',
-    request: { input: raw, output: vectors, dimension: 3, count: docs.length },
-  });
-  assert.equal(index.clusters, 0);
-  assert.ok(index.bytes < docs.length * (32 + 3 * 8 + 16));
-  const artifact = path.join(output, `vectors-${index.hash}.bin`);
-  fs.copyFileSync(vectors, artifact);
-  const answer = await engine.request<{ results: Array<{ id: string }> }>({
-    op: 'query',
-    directory: output,
-    request: { query: 'unmatched_query', vector: [1, 0, 0], vectorIndex: index.hash },
-  });
-  assert.equal(answer.results[0].id, target.id);
-  fs.writeFileSync(artifact + '.replacement', 'corrupted');
-  fs.renameSync(artifact + '.replacement', artifact);
-  await assert.rejects(
-    engine.request({
-      op: 'query',
-      directory: output,
-      request: { query: 'unmatched_query', vector: [1, 0, 0], vectorIndex: index.hash },
-    }),
-    /checksum|integrity/
-  );
-});
-
-test('entity catalogs keep native/WASM parity for older manifests without a catalog', async (t) => {
+test('entity catalogs keep Node/browser parity for older manifests without a catalog', async (t) => {
   const root = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const output = path.join(root, 'index');
@@ -321,8 +248,8 @@ test('entity catalogs keep native/WASM parity for older manifests without a cata
   fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest));
   const engine = new NativeEngine();
   t.after(() => engine.close());
-  const wasm = await WasmEngine.create(fs.readFileSync('packages/engine/dist/engine.wasm'));
-  const browser = new StaticEngine(manifest, wasm, async (hash) =>
+  const runtime = new QueryRuntime();
+  const browser = new StaticEngine(manifest, runtime, async (hash) =>
     fs.readFileSync(path.join(output, 'blocks', hash))
   );
   const request = { query: '*', mode: 'entities' as const };

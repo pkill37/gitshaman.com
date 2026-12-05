@@ -3,66 +3,119 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { buildEngine } from '../packages/engine/src/native';
 import { exportCompatibilityIndex } from '../packages/engine/src/compatibility';
-import type { CodeIndexBuildStats, FileTreeNode } from './code-index-builder';
+import type { FileNode } from '../src/types';
+import { isMacMetadataPath } from './corpus-runtime';
+import { packEngineBlocks } from './pack-engine-blocks';
+
+export type CodeIndexBuildStats = {
+  dbPath: string;
+  durationMs: number;
+  fileCount: number;
+  symbolCount: number;
+  edgeCount: number;
+  truncatedFileCount: number;
+  timings?: {
+    scanMs: number;
+    engineMs: number;
+    parseAndInsertMs?: number;
+    resolveMs?: number;
+    artifactsMs?: number;
+    exportMs: number;
+    packMs?: number;
+    publishMs: number;
+    cleanupMs: number;
+    enrichmentMs?: number;
+  };
+  parsedFiles?: number;
+  reusedFiles?: number;
+  sourceBytes?: number;
+};
+
+export type CodeIndexBuildLogger = {
+  log: (message: string) => void;
+  warn: (message: string) => void;
+};
 
 export async function buildNativeCodeIndex(
   root: string,
-  tree: FileTreeNode[],
+  tree: FileNode[],
   signature: string,
   options: {
     includeGuides?: boolean;
     outputPath?: string;
+    cacheKey?: string;
     identity?: { owner: string; repo: string; revision: string };
+    logger?: { log: (message: string) => void };
   } = {}
 ): Promise<CodeIndexBuildStats> {
+  const started = Date.now();
+  const log = options.logger?.log ?? (() => undefined);
   const output = options.outputPath ?? path.join(root, 'code-index.sqlite');
-  const artifact = path.join(path.dirname(output), 'engine');
-  const stage = path.join(path.dirname(output), `.engine-${crypto.randomUUID()}`);
-  const files: Array<{ path: string; hash: string }> = [];
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  const stage = fs.mkdtempSync(path.join(path.dirname(output), '.index-'));
+  const timings: NonNullable<CodeIndexBuildStats['timings']> = {
+    scanMs: 0,
+    engineMs: 0,
+    exportMs: 0,
+    publishMs: 0,
+    cleanupMs: 0,
+  };
+  const files: Array<{ path: string }> = [];
   const queue = [...tree];
-  let excluded = 0;
-  while (queue.length) {
-    const node = queue.pop()!;
-    if (node.children) {
-      queue.push(...node.children);
-      continue;
-    }
-    if (node.type !== 'file') continue;
-    const source = path.join(root, node.path);
-    // Snapshot manifests also label symlinks as files. Do not follow them:
-    // they may target directories, missing files, or paths outside the snapshot.
-    if (!fs.lstatSync(source, { throwIfNoEntry: false })?.isFile()) {
-      excluded++;
-      continue;
-    }
-    const content = fs.readFileSync(source);
-    if (content.includes(0)) {
-      excluded++;
-      continue;
-    }
-    files.push({
-      path: node.path,
-      hash: crypto.createHash('sha256').update(content).digest('hex'),
-    });
-  }
-  files.sort((a, b) => a.path.localeCompare(b.path));
+  let result: CodeIndexBuildStats | undefined;
   try {
-    const manifest = await buildEngine({
-      root,
-      output: stage,
-      cache: path.join(
-        process.cwd(),
-        '.cache/engine-parser',
-        crypto.createHash('sha256').update(root).digest('hex')
-      ),
-      signature,
-      files,
-    });
-    const temporary = `${output}.native-${process.pid}`;
+    log('Prepare native source scan');
+    while (queue.length) {
+      const node = queue.pop()!;
+      if (isMacMetadataPath(node.path)) continue;
+      if (node.children) {
+        queue.push(...node.children);
+        continue;
+      }
+      if (node.type !== 'file') continue;
+      // The C indexer selects regular text files, hashes and parses the same bytes in one
+      // serial pass. Do not stat or read source paths on the Node event loop.
+      files.push({ path: node.path });
+    }
+    files.sort((a, b) => a.path.localeCompare(b.path));
+    timings.scanMs = Date.now() - started;
+    log(`Native engine: ${files.length} candidate paths, C99 parser`);
+    let phaseStarted = Date.now();
+    const manifest = await buildEngine(
+      {
+        root,
+        output: stage,
+        cache: path.join(
+          process.cwd(),
+          '.cache',
+          'code-index',
+          'parser',
+          crypto
+            .createHash('sha256')
+            .update(options.cacheKey ?? path.resolve(root))
+            .digest('hex')
+        ),
+        signature,
+        files,
+        selectTextFiles: true,
+        skipParserCache: process.env.CODE_INDEX_SKIP_PARSER_CACHE === '1',
+      },
+      undefined,
+      options.logger ? log : undefined
+    );
+    timings.engineMs = Date.now() - phaseStarted;
+    timings.parseAndInsertMs = manifest.stats.parseAndInsertMs;
+    timings.resolveMs = manifest.stats.resolveMs;
+    timings.artifactsMs = manifest.stats.artifactsMs;
+    phaseStarted = Date.now();
+    log(
+      `SQLite export (${manifest.stats.reusedFiles} cached, ${manifest.stats.parsedFiles} parsed)`
+    );
+    const stagedDatabase = path.join(stage, 'code-index.sqlite');
     exportCompatibilityIndex({
       artifact: stage,
       source: root,
-      output: temporary,
+      output: stagedDatabase,
       manifest,
       includeGuides: options.includeGuides,
       ...(options.identity ?? {
@@ -71,22 +124,42 @@ export async function buildNativeCodeIndex(
         revision: path.basename(root),
       }),
     });
-    fs.mkdirSync(path.join(artifact, 'blocks'), { recursive: true });
-    for (const hash of fs.readdirSync(path.join(stage, 'blocks'))) {
-      const target = path.join(artifact, 'blocks', hash);
-      if (!fs.existsSync(target)) fs.renameSync(path.join(stage, 'blocks', hash), target);
-    }
-    fs.renameSync(temporary, output);
-    fs.renameSync(path.join(stage, 'manifest.json'), path.join(artifact, 'manifest.json'));
-    return {
+    timings.exportMs = Date.now() - phaseStarted;
+    phaseStarted = Date.now();
+    log('Pack engine blocks');
+    const packed = packEngineBlocks(stage, manifest, log);
+    timings.packMs = Date.now() - phaseStarted;
+    phaseStarted = Date.now();
+    log('Replace index files');
+    const artifact = path.join(path.dirname(output), 'engine');
+    // Rebuilds may leave the index unavailable or incomplete until the next successful run.
+    fs.rmSync(artifact, { recursive: true, force: true });
+    fs.mkdirSync(artifact, { recursive: true });
+    fs.renameSync(path.join(stage, 'packs'), path.join(artifact, 'packs'));
+    fs.renameSync(stagedDatabase, output);
+    fs.writeFileSync(path.join(artifact, 'manifest.json'), `${JSON.stringify(packed.manifest)}\n`);
+    timings.publishMs = Date.now() - phaseStarted;
+    return (result = {
       dbPath: output,
       fileCount: manifest.stats.fileCount,
       symbolCount: manifest.stats.symbolCount,
       edgeCount: manifest.stats.edgeCount,
-      truncatedFileCount: excluded,
-      durationMs: manifest.stats.durationMs,
-    };
+      truncatedFileCount: manifest.stats.skippedFiles ?? 0,
+      // Updated after temporary file cleanup in finally, before returning to the caller.
+      durationMs: 0,
+      timings,
+      parsedFiles: manifest.stats.parsedFiles,
+      reusedFiles: manifest.stats.reusedFiles,
+      sourceBytes: manifest.stats.sourceBytes,
+    });
+  } catch (error) {
+    log(`Native index failed: ${error instanceof Error ? error.message : String(error)}`);
+    throw error;
   } finally {
+    const cleanupStarted = Date.now();
+    log('Clean up temporary index files');
     fs.rmSync(stage, { recursive: true, force: true });
+    timings.cleanupMs = Date.now() - cleanupStarted;
+    if (result) result.durationMs = Date.now() - started;
   }
 }
