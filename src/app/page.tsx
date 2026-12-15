@@ -26,6 +26,8 @@ const CURATED_REPO_CATEGORIES = [
       'nextbsd-kernel',
       'sel4-microkernel',
       'reactos',
+      'freertos-kernel',
+      'zephyr-rtos',
     ],
   },
   {
