@@ -315,3 +315,28 @@ test('record catalogs find C structs and C++ classes beyond the symbol overview 
     assert.equal(reads, metadataReads, 'subsequent record searches reuse loaded metadata');
   }
 });
+
+test('complete symbol map reads every definition and call beyond overview limits', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gitshaman-map-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(
+    path.join(root, 'many.c'),
+    [
+      'int target(void) { return 1; }',
+      ...Array.from({ length: 450 }, (_, i) => `int fn${i}(void) { return target(); }`),
+    ].join('\n')
+  );
+  const output = path.join(root, 'index');
+  const manifest = await buildEngine(input(root, output));
+  const browser = new StaticEngine(manifest, new QueryRuntime(), async (hash) =>
+    fs.readFileSync(path.join(output, 'blocks', hash))
+  );
+  const request = { query: '*', mode: 'entities' as const, entityFilter: 'all' as const };
+  const result = await browser.query(request);
+  assert.equal(result.definitions?.length, 451);
+  assert.equal(result.calls?.length, 450);
+  assert.equal(result.complete, true);
+  const native = new NativeEngine();
+  t.after(() => native.close());
+  assert.deepEqual(withoutRuntime(await native.query(output, request)), withoutRuntime(result));
+});

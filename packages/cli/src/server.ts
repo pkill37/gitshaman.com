@@ -127,6 +127,16 @@ export async function serveWorkspace(
           json({ path: file, content: readEligibleFile(root, file).toString('utf8') });
           return;
         }
+        if (url.pathname === '/api/code-map') {
+          const file = url.searchParams.get('file') ?? '';
+          if (file !== 'manifest.json' && !/^\d+\.json$/.test(file)) {
+            response.writeHead(400).end('Invalid code map file');
+            return;
+          }
+          response.setHeader('Content-Type', 'application/json');
+          sendFile(path.join(directory, 'engine/code-map', file), response);
+          return;
+        }
         if (url.pathname === '/api/index') {
           response.setHeader('Content-Type', 'application/vnd.sqlite3');
           sendFile(path.join(directory, 'code-index.sqlite'), response);

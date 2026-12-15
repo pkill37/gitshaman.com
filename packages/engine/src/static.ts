@@ -64,6 +64,53 @@ export class StaticEngine {
   async query(request: EngineQuery, signal?: AbortSignal): Promise<EngineResponse> {
     signal?.throwIfAborted();
     const started = performance.now();
+    if (request.mode === 'entities' && request.entityFilter === 'all' && request.query === '*') {
+      const documents: EngineDocument[] = [];
+      const calls = new Map<string, EngineCall>();
+      const blocks = [
+        ...Object.values(this.manifest.documents).map((reference) => ({
+          reference,
+          kind: 'documents' as const,
+        })),
+        ...Object.values(this.manifest.graph).map((reference) => ({
+          reference,
+          kind: 'graph' as const,
+        })),
+      ];
+      // Bound concurrency to keep large indexes from saturating the network and cache.
+      for (let offset = 0; offset < blocks.length; offset += 8) {
+        const batch = blocks.slice(offset, offset + 8);
+        const values = await Promise.all(
+          batch.map(async ({ reference }) =>
+            JSON.parse(new TextDecoder().decode(await this.bytes(reference, signal)))
+          )
+        );
+        for (let i = 0; i < batch.length; i++) {
+          if (batch[i].kind === 'documents') {
+            for (const doc of values[i] as EngineDocument[])
+              if (doc.kind !== 'text' && !doc.parentId) documents.push(doc);
+          } else {
+            for (const call of values[i] as EngineCall[])
+              if (call.target)
+                calls.set(`${call.path}:${call.byte}:${call.source}:${call.target}`, call);
+          }
+        }
+      }
+      return {
+        version: 2,
+        snapshot: this.manifest.signature,
+        complete: true,
+        durationMs: performance.now() - started,
+        definitions: documents,
+        calls: [...calls.values()],
+        results: [],
+        context: '',
+        tokens: 0,
+        tokenizer: 'cl100k_base',
+        unresolvedCalls: 0,
+        totalEntities: documents.length,
+      };
+    }
     if (request.mode === 'entities' && request.entityFilter === 'records') {
       const documents: EngineDocument[] = this.recordDocuments ?? [];
       if (!this.recordDocuments && this.manifest.records)

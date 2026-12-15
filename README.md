@@ -171,9 +171,24 @@ Builds validate guides, prepare browser assets, and export Next.js. They do not 
 sources or compile the native indexer. Use `npm run corpus:sync` to prepare repository data explicitly.
 Run `npm run corpus:sync && npm run guides:refs` for full local source-reference validation.
 `guides:refs` skips repositories that have not been downloaded.
-[Pages Functions](functions/) serve source previews and sitemaps on routes listed in
-[public/_routes.json](public/_routes.json); other assets are static. Unknown GitHub routes use
-the app-shell fallback. Broad repository rewrites can capture Next.js route data and images.
+Cloudflare Pages serves the static export without Pages Functions or Workers. The explorer
+fetches source files and precomputed indexes directly from the configured public R2 address.
+The build exports a small [sitemap](src/app/sitemap.ts) containing only the homepage and curated
+repository pages; corpus deployment does not generate or publish sitemaps. Old standalone
+`/<slug>/file/*` and `/sitemap/*` URLs return 404. Other unknown GitHub routes use the app-shell
+fallback. Broad repository rewrites can capture Next.js route data and images.
+
+To rebuild only code maps from existing local engine indexes (including packed indexes):
+
+```bash
+npm run corpus:map                    # all indexes under repos/
+npm run corpus:map -- repos/torvalds/linux # limit to one repository
+```
+
+This reads the existing indexes without downloading or reindexing sources, and replaces each
+`engine/code-map/` only after generation succeeds. It also finds Android project indexes below
+the selected directory. Missing indexes are skipped; no indexes or any failed map produces a
+nonzero exit status. Run `npm run corpus:deploy` separately to publish the maps to R2.
 
 For R2 uploads, configure `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, and
 `R2_SECRET_ACCESS_KEY` in the environment or uncommitted `.env.local`, `.env.production.local`,

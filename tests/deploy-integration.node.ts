@@ -11,11 +11,16 @@ import { getCorpusBuildSignature } from '../scripts/corpus-manifest';
 import { CURATED_REPOS, type CuratedRepoConfig } from '../src/lib/curated-repos';
 
 async function writeCorpusFixture(directory: string, repo: CuratedRepoConfig): Promise<number> {
-  const signature = getCorpusBuildSignature(repo, []);
-  await fs.mkdir(path.join(directory, 'engine'), { recursive: true });
+  const tree = [{ name: 'fixture.c', type: 'f' as const }];
+  const signature = getCorpusBuildSignature(repo, tree);
+  await fs.mkdir(path.join(directory, 'engine/code-map'), { recursive: true });
+  await fs.writeFile(
+    path.join(directory, 'engine/code-map/manifest.json'),
+    JSON.stringify({ version: 2, signature, chunks: [] })
+  );
   await fs.writeFile(
     path.join(directory, 'repo-manifest.json'),
-    JSON.stringify({ tree: [], buildSignature: signature })
+    JSON.stringify({ tree, buildSignature: signature })
   );
   await fs.writeFile(
     path.join(directory, 'engine/manifest.json'),
@@ -33,9 +38,12 @@ async function writeCorpusFixture(directory: string, repo: CuratedRepoConfig): P
   );
   db.close();
   const sizes = await Promise.all(
-    ['repo-manifest.json', 'engine/manifest.json', 'code-index.sqlite'].map(
-      async (file) => (await fs.stat(path.join(directory, file))).size
-    )
+    [
+      'repo-manifest.json',
+      'engine/manifest.json',
+      'engine/code-map/manifest.json',
+      'code-index.sqlite',
+    ].map(async (file) => (await fs.stat(path.join(directory, file))).size)
   );
   return sizes.reduce((sum, size) => sum + size, 0);
 }
@@ -95,7 +103,8 @@ test('successive deployment batches retain earlier repositories without local co
       manifest.repositories.map((repo: { id: string }) => repo.id).sort(),
       repos.map((repo) => repo.id).sort()
     );
-    assert.equal(manifest.artifactCounts.corpusFiles, 6);
+    assert.equal(manifest.artifactCounts.corpusFiles, 8);
+    await assert.rejects(fs.access(path.join(remote, 'sitemaps')));
     assert.equal(
       manifest.artifactCounts.corpusBytes,
       [...sizes.values()].reduce((sum, size) => sum + size, 0)
@@ -237,6 +246,7 @@ test('deployment uploads only the diff and repairs deletions on an unchanged dep
       await deploy(),
       [
         'code-index.sqlite',
+        'engine/code-map/manifest.json',
         'repo-manifest.json',
         'source.c',
         `${prefix}/engine/manifest.json`,

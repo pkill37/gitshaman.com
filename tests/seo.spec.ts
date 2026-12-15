@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { CURATED_REPOS } from '../src/lib/curated-repos';
 import { CURATED_TEST_REPOS } from './helpers/curated-repos';
 
 function expectUrlPath(url: string | null, path: string): void {
@@ -68,18 +69,18 @@ test.describe('SEO Checks', () => {
     await context.close();
   });
 
-  test('homepage exposes feature explanations without JavaScript', async ({ browser }) => {
+  test('homepage exposes curated repositories without JavaScript', async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
-    for (const name of ['VS Code Editor + LSP', 'Code Indexing', 'Semantic Enrichment']) {
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Understand code faster');
+    for (const name of ['OS kernels', 'AOSP', 'Firmware', 'Languages']) {
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     }
-    await expect(page.getByRole('main')).toContainText('language-aware navigation');
-    await expect(page.getByRole('main')).toContainText(
-      'references, and implementation relationships'
-    );
+    for (const { slug } of CURATED_TEST_REPOS) {
+      await expect(page.getByRole('main').locator(`a[href="/${slug}/"]`)).toBeVisible();
+    }
     await context.close();
   });
 
@@ -132,6 +133,9 @@ test.describe('SEO Checks', () => {
     const content = await response.text();
 
     expect(content).toContain('urlset');
+    expect(content).not.toContain('sitemapindex');
+    expect(content).not.toContain('/file/');
+    expect(content.match(/<loc>/g)).toHaveLength(CURATED_REPOS.length + 1);
     expect(content).toContain('xmlns');
     expect(content).toContain('url');
     expect(content).toContain('loc');
@@ -144,6 +148,15 @@ test.describe('SEO Checks', () => {
 
     for (const { slug } of CURATED_TEST_REPOS) {
       expect(content).toContain(slug);
+    }
+  });
+
+  test('removed source-file and sitemap routes stay on the 404 page', async ({ page }) => {
+    for (const path of ['/linux-kernel/file/README/', '/sitemap/base', '/sitemap/linux-kernel/0']) {
+      const response = await page.goto(path, { waitUntil: 'networkidle' });
+      expect(response?.status()).toBe(404);
+      await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+      expect(new URL(page.url()).pathname).toBe(path);
     }
   });
 

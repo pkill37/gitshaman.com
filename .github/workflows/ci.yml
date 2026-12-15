@@ -43,8 +43,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes clangd
-      - name: Check Cloudflare Pages Functions bundling
-        run: npm run test:pages-functions
       - run: npm run engine:test
       - run: npm test
       - name: Upload test reports

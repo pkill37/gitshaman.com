@@ -15,7 +15,8 @@ test('right panel rail stays available while Guide opens and closes', async ({ p
   const guide = page.getByRole('main').locator('#repository-guide-panel');
   const content = page.locator('.repository-workspace-content');
   await expect(rail).toBeVisible();
-  await expect(rail.getByRole('button')).toHaveCount(1);
+  await expect(rail.getByRole('button')).toHaveCount(2);
+  await expect(rail.getByRole('button', { name: 'Code map', exact: true })).toBeVisible();
   await expect(guideButton).toHaveAttribute('aria-controls', 'repository-guide-panel');
   await expect(guideButton).toHaveAttribute('aria-pressed', 'true');
   await expect(guide).toBeVisible();
@@ -89,7 +90,8 @@ test('a removed saved sidebar selection falls back to Guide', async ({ page }) =
   });
   await page.goto('/cpython/');
   const rail = page.getByRole('navigation', { name: 'Right sidebar panels' });
-  await expect(rail.getByRole('button')).toHaveCount(1);
+  await expect(rail.getByRole('button')).toHaveCount(2);
+  await expect(rail.getByRole('button', { name: 'Code map', exact: true })).toBeVisible();
   await expect(rail.getByRole('button', { name: 'Guide', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true'

@@ -241,3 +241,22 @@ test('Find References opens the shared file-search view', async ({ page }) => {
   const results = page.getByRole('region', { name: 'Repository file search results' });
   await expect(results.locator('.vscode-tree-search-row').first()).toContainText('authenticate');
 });
+
+test('local code map reads the precomputed map from the workspace', async ({ page }) => {
+  const mapRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/code-map') mapRequests.push(request.url());
+  });
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Code map', exact: true }).click();
+  const map = page.getByRole('region', { name: 'Code map' });
+  await expect(map.locator('.code-map-building').first()).toBeVisible();
+  expect(
+    mapRequests.some((request) => new URL(request).searchParams.get('file') === 'manifest.json')
+  ).toBe(true);
+  expect(
+    mapRequests.some((request) =>
+      /^\d+\.json$/.test(new URL(request).searchParams.get('file') ?? '')
+    )
+  ).toBe(true);
+});

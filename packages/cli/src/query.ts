@@ -56,7 +56,7 @@ function validateQuery(value: unknown): asserts value is EngineQuery {
     )
   )
     throw new Error('Unknown retrieval mode.');
-  if (args.entityFilter !== undefined && args.entityFilter !== 'records')
+  if (args.entityFilter !== undefined && !['records', 'all'].includes(String(args.entityFilter)))
     throw new Error('Unknown entity filter.');
   if (
     args.sourcePath !== undefined &&

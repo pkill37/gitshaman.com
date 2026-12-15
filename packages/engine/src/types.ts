@@ -39,7 +39,7 @@ export interface EngineQuery {
   sourcePath?: string;
   line?: number;
   mode?: 'entities' | 'structural' | 'definition' | 'references' | 'callers' | 'callees';
-  entityFilter?: 'records';
+  entityFilter?: 'records' | 'all';
 }
 interface EngineHit {
   id: string;

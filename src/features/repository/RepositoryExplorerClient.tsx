@@ -43,7 +43,7 @@ const GUIDE_SIDEBAR_OPEN_STORAGE_KEY = 'repository-explorer-guide-sidebar-open';
 const ACTIVE_CHAPTER_STORAGE_KEY_PREFIX = 'repository-explorer-active-chapter';
 const WORKSPACE_THEME_STORAGE_KEY = 'repository-workspace-explorer-theme';
 const RIGHT_PANEL_STORAGE_KEY = 'repository-explorer-right-panel';
-type RightPanel = 'guide' | null;
+type RightPanel = 'guide' | 'map' | null;
 let navigationNonceCounter = 0;
 
 const subscribeToHydration = () => () => {};
@@ -52,6 +52,10 @@ const EntityView = dynamic(
   () => import('./components/EntityView').then((module) => module.EntityView),
   { loading: () => null }
 );
+
+const CodeMap = dynamic(() => import('./components/CodeMap'), {
+  loading: () => <p role="status">Loading code map…</p>,
+});
 
 function createOpenFileTarget(
   fileId: string,
@@ -217,7 +221,7 @@ export default function RepositoryExplorerClient({
     try {
       if (typeof window === 'undefined') return 'guide';
       const saved = localStorage.getItem(RIGHT_PANEL_STORAGE_KEY);
-      if (saved === 'guide') return saved;
+      if (saved === 'guide' || saved === 'map') return saved;
       if (saved === 'closed') return null;
       return localStorage.getItem(GUIDE_SIDEBAR_OPEN_STORAGE_KEY) === 'false' ? null : 'guide';
     } catch {
@@ -863,7 +867,7 @@ export default function RepositoryExplorerClient({
         </div>
 
         {/* ── Right sidebar resize handle ── */}
-        {isGuideSidebarOpen && (
+        {rightPanel !== null && (
           <div
             className="repository-guide-resizer"
             role="separator"
@@ -906,7 +910,7 @@ export default function RepositoryExplorerClient({
             minWidth: GUIDE_MIN_WIDTH,
             maxWidth: `min(${GUIDE_MAX_WIDTH}px, calc(100vw - 48px))`,
             height: '100%',
-            display: isGuideSidebarOpen ? 'flex' : 'none',
+            display: rightPanel !== null ? 'flex' : 'none',
             flexDirection: 'column',
             overflow: 'hidden',
             flexShrink: 0,
@@ -933,6 +937,30 @@ export default function RepositoryExplorerClient({
                 onActiveChapterChange={setActiveChapterId}
               />
             </div>
+            {rightPanel === 'map' && sourceReady && (
+              <div
+                id="repository-code-map-panel"
+                style={{ display: 'flex', flex: 1, minHeight: 0 }}
+              >
+                <CodeMap
+                  owner={owner}
+                  repo={repo}
+                  revision={requestedBranch || sourceRevision || 'main'}
+                  sourceMode={fileSourceMode}
+                  initialPath={
+                    guideLocation ||
+                    (typeof initialFile === 'string'
+                      ? initialFile
+                      : initialFile &&
+                          !Array.isArray(initialFile) &&
+                          initialFile.kind !== 'directory'
+                        ? initialFile.path
+                        : undefined)
+                  }
+                  onOpenFile={handleOpenFileInCurrentMode}
+                />
+              </div>
+            )}
           </RepositoryRightPanel>
         </div>
         <RightPanelRail
@@ -943,9 +971,17 @@ export default function RepositoryExplorerClient({
               controls: 'repository-guide-panel',
               icon: <ExplorerIcon kind="book" size={20} />,
             },
+            {
+              id: 'map',
+              label: 'Code map',
+              controls: 'repository-code-map-panel',
+              icon: <span aria-hidden="true">◇</span>,
+            },
           ]}
           activePanel={rightPanel}
-          onSelect={() => setRightPanel((current) => (current === 'guide' ? null : 'guide'))}
+          onSelect={(id) =>
+            setRightPanel((current) => (current === id ? null : id === 'map' ? 'map' : 'guide'))
+          }
         />
       </div>
       <StatusBar

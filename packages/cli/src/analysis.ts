@@ -8,6 +8,7 @@ import { buildEngine, artifactDirectory } from '../../engine/src/native';
 import { exportCompatibilityIndex } from '../../engine/src/compatibility';
 import type { EngineStats } from '../../engine/src/types';
 import { enrichCodeIndexWithClangd } from '../../../scripts/clangd-semantic-index';
+import { buildCodeMap } from '../../../scripts/build-code-map';
 import { CODE_INDEX_VERSION } from '../../../src/lib/code-index';
 import {
   CLI_VERSION,
@@ -163,14 +164,24 @@ export async function analyze(
       const fileHashes = hashes(options.committed ? source : root, selected.files);
       const signature = fingerprint(fileHashes, config.analysis);
       let previous: Snapshot | undefined;
+      let previousMapCurrent = false;
       try {
-        previous = currentGeneration(root).snapshot;
+        const current = currentGeneration(root);
+        previous = current.snapshot;
+        const map = JSON.parse(
+          fs.readFileSync(
+            path.join(artifactDirectory(current.directory), 'code-map/manifest.json'),
+            'utf8'
+          )
+        );
+        previousMapCurrent = map.version === 2 && map.signature === signature;
       } catch {
         /* First analysis. */
       }
       if (
         !options.force &&
         previous?.version === 2 &&
+        previousMapCurrent &&
         previous?.signature === signature &&
         previous.committed === !!options.committed &&
         previous.commit === commit
@@ -209,6 +220,7 @@ export async function analyze(
         },
         options.signal
       );
+      buildCodeMap(artifactDirectory(directory), engineManifest);
       exportCompatibilityIndex({
         includeGuides: false,
         artifact: artifactDirectory(directory),

@@ -1,4 +1,6 @@
 import Dagre from '@dagrejs/dagre';
+import { ENTITY_HEIGHT, ENTITY_WIDTH } from './entity-graph-dimensions';
+export { ENTITY_HEIGHT, ENTITY_WIDTH } from './entity-graph-dimensions';
 import type { EngineResponse } from '../../packages/engine/src/types';
 import type { LoadedCodeIndex } from './code-index';
 import { isRecordEntity, RECORD_KINDS } from '../../packages/engine/src/entities';
@@ -25,8 +27,6 @@ export interface EntityGraph {
   complete: boolean;
   relationshipsAvailable: boolean;
 }
-export const ENTITY_WIDTH = 220;
-export const ENTITY_HEIGHT = 78;
 function entityKind(kind: string) {
   if (/interface|trait/.test(kind)) return 'interface';
   if (/struct/.test(kind)) return 'struct';
@@ -134,6 +134,44 @@ function layoutComponent(data: EntityGraph) {
 
 /** Stack independent components instead of pushing unrelated entities off a narrow sidebar. */
 export function layoutEntityGraph(data: EntityGraph) {
+  if (data.nodes.length > 200) {
+    const columns = Math.ceil(Math.sqrt(data.nodes.length));
+    const nodes = data.nodes.map((node, index) => ({
+      ...node,
+      x: 24 + (index % columns) * (ENTITY_WIDTH + 40),
+      y: 24 + Math.floor(index / columns) * (ENTITY_HEIGHT + 48),
+    }));
+    const positions = new Map(nodes.map((node) => [node.id, node]));
+    const edges = data.edges.flatMap((edge) => {
+      const source = positions.get(edge.source),
+        target = positions.get(edge.target);
+      if (!source || !target) return [];
+      const x = source.x + ENTITY_WIDTH / 2,
+        y = source.y + ENTITY_HEIGHT / 2;
+      return [
+        {
+          ...edge,
+          points:
+            edge.source === edge.target
+              ? [
+                  { x, y },
+                  { x: source.x + ENTITY_WIDTH + 15, y: source.y - 15 },
+                  { x, y: source.y },
+                ]
+              : [
+                  { x, y },
+                  { x: target.x + ENTITY_WIDTH / 2, y: target.y + ENTITY_HEIGHT / 2 },
+                ],
+        },
+      ];
+    });
+    return {
+      width: 48 + columns * (ENTITY_WIDTH + 40),
+      height: 48 + Math.ceil(nodes.length / columns) * (ENTITY_HEIGHT + 48),
+      nodes,
+      edges,
+    };
+  }
   const neighbors = new Map(data.nodes.map((node) => [node.id, new Set<string>()]));
   for (const edge of data.edges) {
     neighbors.get(edge.source)?.add(edge.target);

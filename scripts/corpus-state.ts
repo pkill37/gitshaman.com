@@ -36,6 +36,21 @@ function checkCodeIndex(
     engine.signature !== signature
   )
     throw new Error(`Stale engine index: ${directory}`);
+  const map = JSON.parse(
+    fs.readFileSync(path.join(directory, 'engine/code-map/manifest.json'), 'utf8')
+  );
+  if (
+    map.version !== 2 ||
+    map.signature !== signature ||
+    !Array.isArray(map.chunks) ||
+    map.chunks.some(
+      (chunk: { file?: string }) =>
+        !chunk.file ||
+        !/^\d+\.json$/.test(chunk.file) ||
+        !fs.existsSync(path.join(directory, 'engine/code-map', chunk.file))
+    )
+  )
+    throw new Error(`Stale code map: ${directory}`);
   if (engine.version === 3) {
     const packs = Object.values(engine.packs ?? {}) as Array<{
       data: string;

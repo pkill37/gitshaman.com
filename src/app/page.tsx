@@ -9,7 +9,7 @@ import {
   getCuratedRepoPath,
   type CuratedRepoConfig,
 } from '@/lib/curated-repos';
-import { SOURCE_REPOSITORY_URL, SITE_NAME } from '@/lib/site';
+import { SITE_NAME } from '@/lib/site';
 
 const DISCORD_URL = 'https://discord.gg/fuXYz44tSs';
 
@@ -118,17 +118,6 @@ function LandingPage() {
           <span className="shaman-wordmark-domain">.com</span>
         </Link>
         <div className="shaman-brandbar-context">
-          <a
-            href={SOURCE_REPOSITORY_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shaman-header-link"
-          >
-            GitHub
-          </a>
-          <span className="shaman-sigil" aria-hidden="true">
-            ◈
-          </span>
           <a
             href={DISCORD_URL}
             target="_blank"

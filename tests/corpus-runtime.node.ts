@@ -53,6 +53,11 @@ test('unfinished and corrupt index status markers require a retry without downlo
     path.join(root, 'engine/manifest.json'),
     JSON.stringify({ version: 2, extractor: 'tree-sitter-v2.1', entities: {}, signature })
   );
+  fs.mkdirSync(path.join(root, 'engine/code-map'));
+  fs.writeFileSync(
+    path.join(root, 'engine/code-map/manifest.json'),
+    JSON.stringify({ version: 2, signature, chunks: [] })
+  );
   const db = new Database(path.join(root, 'code-index.sqlite'));
   db.exec(
     'CREATE TABLE Metadata(Version INTEGER, BuildSignature TEXT, Branch TEXT, FileCount INTEGER)'

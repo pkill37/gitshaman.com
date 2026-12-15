@@ -162,4 +162,7 @@ test('workspace query requests accept result limits and support navigation modes
   await assert.doesNotReject(
     queryRepository(root, { query: '*', mode: 'entities', entityFilter: 'records' })
   );
+  await assert.doesNotReject(
+    queryRepository(root, { query: '*', mode: 'entities', entityFilter: 'all' })
+  );
 });

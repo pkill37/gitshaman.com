@@ -7,6 +7,8 @@ export default function NotFound() {
   const router = useRouter();
 
   useEffect(() => {
+    if (/^\/[^/]+\/file(?:\/|$)|^\/sitemap(?:\/|$)/.test(window.location.pathname)) return;
+
     const path = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (window.location.pathname !== '/') {
       router.replace(`/?github_path=${encodeURIComponent(path)}`);

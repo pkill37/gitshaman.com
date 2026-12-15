@@ -6,6 +6,7 @@ import { exportCompatibilityIndex } from '../packages/engine/src/compatibility';
 import type { FileNode } from '../src/types';
 import { isMacMetadataPath } from './corpus-runtime';
 import { packEngineBlocks } from './pack-engine-blocks';
+import { buildCodeMap } from './build-code-map';
 
 export type CodeIndexBuildStats = {
   dbPath: string;
@@ -126,6 +127,8 @@ export async function buildNativeCodeIndex(
     });
     timings.exportMs = Date.now() - phaseStarted;
     phaseStarted = Date.now();
+    log('Precompute code map');
+    buildCodeMap(stage, manifest);
     log('Pack engine blocks');
     const packed = packEngineBlocks(stage, manifest, log);
     timings.packMs = Date.now() - phaseStarted;
@@ -136,6 +139,7 @@ export async function buildNativeCodeIndex(
     fs.rmSync(artifact, { recursive: true, force: true });
     fs.mkdirSync(artifact, { recursive: true });
     fs.renameSync(path.join(stage, 'packs'), path.join(artifact, 'packs'));
+    fs.renameSync(path.join(stage, 'code-map'), path.join(artifact, 'code-map'));
     fs.renameSync(stagedDatabase, output);
     fs.writeFileSync(path.join(artifact, 'manifest.json'), `${JSON.stringify(packed.manifest)}\n`);
     timings.publishMs = Date.now() - phaseStarted;

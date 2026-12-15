@@ -3,7 +3,6 @@
   "entry": [
     "packages/webextension/src/{popup,panel,devtools}.mjs",
     "packages/webextension/tests/*.spec.ts",
-    "functions/**/!(_*).ts",
     "packages/cli/workspace/{index,dynamic,link,navigation}.{ts,tsx}",
     "scripts/code-index-worker.ts",
     "scripts/work-repo.ts",
