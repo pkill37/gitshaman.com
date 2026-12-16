@@ -16,7 +16,6 @@ export interface RepositoryDataSource {
   file(path: string, signal?: AbortSignal): Promise<FileFetchResult>;
   image?(path: string, signal?: AbortSignal): Promise<Blob>;
   index(): Promise<LoadedCodeIndex>;
-  codeMapFile?(file: string, signal?: AbortSignal): Promise<unknown>;
   query?(request: EngineQuery, signal?: AbortSignal): Promise<EngineResponse>;
 }
 

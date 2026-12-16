@@ -13,6 +13,29 @@ import { SITE_NAME } from '@/lib/site';
 
 const DISCORD_URL = 'https://discord.gg/fuXYz44tSs';
 
+const FAQS = [
+  {
+    question: 'What is GitShaman?',
+    answer:
+      'GitShaman is a source code explorer for navigating GitHub repositories and learning how projects fit together.',
+  },
+  {
+    question: 'How do I open a repository?',
+    answer:
+      'Paste a public GitHub repository, directory, or file URL into the field above, or choose one of the curated projects.',
+  },
+  {
+    question: 'What are curated guides?',
+    answer:
+      'Curated guides walk through a specific version of a project, with chapters and source file recommendations to help you follow its architecture.',
+  },
+  {
+    question: 'Does every repository have a guide?',
+    answer:
+      'Guides are available for the curated projects listed above. You can also explore other public GitHub repositories without a curated guide.',
+  },
+] as const;
+
 const CURATED_REPO_CATEGORIES = [
   {
     id: 'os-kernels',
@@ -160,6 +183,24 @@ function LandingPage() {
                 </div>
               </div>
             </HeroInputSection>
+          </section>
+          <section aria-labelledby="faq-heading" className="mx-auto mb-10 max-w-5xl text-left">
+            <h2
+              id="faq-heading"
+              className="mb-4 text-sm font-semibold uppercase tracking-[0.14em] text-[#efc66f]"
+            >
+              Frequently asked questions
+            </h2>
+            <div className="space-y-3">
+              {FAQS.map(({ question, answer }) => (
+                <details key={question} className="shaman-explainer-card rounded-xl p-5">
+                  <summary className="cursor-pointer font-semibold text-[#f8f3e7]">
+                    {question}
+                  </summary>
+                  <p className="mt-3 text-sm leading-6 text-gray-300">{answer}</p>
+                </details>
+              ))}
+            </div>
           </section>
         </div>
       </main>

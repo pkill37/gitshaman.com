@@ -8,9 +8,20 @@ import {
   buildRepoBucketPrefix,
   buildCanonicalDeploymentPayload,
   computeDeploymentSignature,
+  selectDeployRepositories,
 } from '../scripts/deploy-r2';
 
 describe('R2 deploy', () => {
+  test('selects only known curated repositories and rejects invalid arguments', () => {
+    expect(selectDeployRepositories([])).toBeUndefined();
+    const linux = CURATED_REPOS.find((repo) => repo.owner === 'torvalds' && repo.repo === 'linux')!;
+    expect(selectDeployRepositories(['--only=torvalds/linux'])).toEqual([linux]);
+    expect(selectDeployRepositories(['--only', 'torvalds/linux', '--only=torvalds/linux'])).toEqual(
+      [linux]
+    );
+    for (const args of [['--only'], ['--only='], ['--only=missing/repo'], ['--typo']])
+      expect(() => selectDeployRepositories(args)).toThrow();
+  });
   test('builds repo object keys for every curated repo', () => {
     for (const repo of CURATED_REPOS) {
       expect(buildRepoBucketPrefix('explorar-repos', repo)).toBe(

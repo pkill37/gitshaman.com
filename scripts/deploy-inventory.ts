@@ -21,6 +21,7 @@ export async function scanArtifacts(dir: string, cachePath: string, forceHash = 
   const files: Record<string, LocalArtifact> = Object.create(null);
   let hashed = 0;
   let bytes = 0;
+  let excluded = false;
   async function walk(relative: string, ancestors = new Set<string>()): Promise<void> {
     const directory = path.join(dir, relative);
     const realDirectory = await fs.promises.realpath(directory);
@@ -33,6 +34,15 @@ export async function scanArtifacts(dir: string, cachePath: string, forceHash = 
       // Interrupted Android syncs may leave unpublished repo checkouts beside snapshots.
       if (relative === 'android' && entry.name.startsWith('.work-')) continue;
       const key = relative ? `${relative}/${entry.name}` : entry.name;
+      // Old local builds may still contain map artifacts that are no longer published.
+      if (
+        /^(?:engine|android\/snapshots\/[^/]+\/projects\/[^/]+\/engine)\/(?:code-map|\.code-map-[^/]+)$/.test(
+          key
+        )
+      ) {
+        excluded = true;
+        continue;
+      }
       const filename = path.join(dir, key);
       // Match the uploader's --follow-symlinks behavior for files and directories.
       const stat = await fs.promises.stat(filename, { bigint: true });
@@ -63,7 +73,7 @@ export async function scanArtifacts(dir: string, cachePath: string, forceHash = 
   const temporary = `${cachePath}.${process.pid}.tmp`;
   await fs.promises.writeFile(temporary, JSON.stringify(next));
   await fs.promises.rename(temporary, cachePath);
-  return { files, hashed, bytes };
+  return { files, hashed, bytes, excluded };
 }
 
 function needsUpload(

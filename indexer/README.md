@@ -112,6 +112,12 @@ There is no global name-only guessing and no compiler/type-checker semantics.
 
 The parser cache supports the existing sharded and legacy flat layouts. Artifact
 ordering is deterministic, including repeated text chunks with the same ID.
+File records are committed before call resolution starts, so another SQLite
+connection can inspect the parsed snapshot while resolution is running. Resolved
+calls use a separate transaction; the manifest is published only after all stages
+complete. Resolution reads calls in bounded row-order batches, reuses prepared
+statements, and caches import paths and name lookups per file within a batch.
+Posting export streams each partition in term and document order.
 `sourceBytes` now counts bytes in strict builds
 as well as selection builds. Identifier splitting uses the host UTF-8 locale's
 Unicode character classifications; unusual Unicode categories can differ between
@@ -143,6 +149,12 @@ Normal tests use checked-in fixtures and do not invoke Rust.
 | `src/index.c`  | Cache, SQLite insertion, call resolution, artifact export |
 | `src/sha256.c` | SHA-256, with no external crypto dependency               |
 | `src/util.c`   | JSON helpers, I/O, allocation and error handling          |
+
+The build entry point opens a fresh staging database, inserts files, resolves
+calls, exports artifacts, and publishes the manifest in that order. File parsing
+and cache lookup share a per-file allocation checkpoint; artifact export uses a
+checkpoint per partition. The parser collects named syntax nodes once and then
+processes definitions and calls in separate passes.
 
 Allocations belong to one request. A simple allocation list allows a checkpoint
 after each source file, call-resolution row, and export partition. Resetting that

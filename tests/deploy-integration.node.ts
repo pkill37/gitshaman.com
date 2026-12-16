@@ -13,11 +13,7 @@ import { CURATED_REPOS, type CuratedRepoConfig } from '../src/lib/curated-repos'
 async function writeCorpusFixture(directory: string, repo: CuratedRepoConfig): Promise<number> {
   const tree = [{ name: 'fixture.c', type: 'f' as const }];
   const signature = getCorpusBuildSignature(repo, tree);
-  await fs.mkdir(path.join(directory, 'engine/code-map'), { recursive: true });
-  await fs.writeFile(
-    path.join(directory, 'engine/code-map/manifest.json'),
-    JSON.stringify({ version: 2, signature, chunks: [] })
-  );
+  await fs.mkdir(path.join(directory, 'engine'), { recursive: true });
   await fs.writeFile(
     path.join(directory, 'repo-manifest.json'),
     JSON.stringify({ tree, buildSignature: signature })
@@ -38,12 +34,9 @@ async function writeCorpusFixture(directory: string, repo: CuratedRepoConfig): P
   );
   db.close();
   const sizes = await Promise.all(
-    [
-      'repo-manifest.json',
-      'engine/manifest.json',
-      'engine/code-map/manifest.json',
-      'code-index.sqlite',
-    ].map(async (file) => (await fs.stat(path.join(directory, file))).size)
+    ['repo-manifest.json', 'engine/manifest.json', 'code-index.sqlite'].map(
+      async (file) => (await fs.stat(path.join(directory, file))).size
+    )
   );
   return sizes.reduce((sum, size) => sum + size, 0);
 }
@@ -72,14 +65,10 @@ test('successive deployment batches retain earlier repositories without local co
         [
           '--import',
           fileURLToPath(new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url)),
-          '--input-type=module',
-          '-e',
-          `
-          import { runAwsSync } from ${JSON.stringify(new URL('../scripts/deploy-r2.ts', import.meta.url).href)};
-          await runAwsSync(
-            { bucketName: 'test', accountId: 'test', accessKeyId: 'test', secretAccessKey: 'test' },
-            { repositories: [${JSON.stringify(repo)}], preserveExistingRepositories: true }
-          );`,
+          fileURLToPath(new URL('../scripts/deploy-r2.ts', import.meta.url)),
+          ...(index === 0
+            ? [`--only=${repo.owner}/${repo.repo}`]
+            : ['--only', `${repo.owner}/${repo.repo}`]),
         ],
         {
           cwd: root,
@@ -90,6 +79,10 @@ test('successive deployment batches retain earlier repositories without local co
             PATH: `${bin}${path.delimiter}${process.env.PATH}`,
             FAKE_R2_ROOT: remote,
             FAKE_R2_AUDIT: path.join(root, 'audit'),
+            R2_BUCKET_NAME: 'test',
+            CLOUDFLARE_ACCOUNT_ID: 'test',
+            R2_ACCESS_KEY_ID: 'test',
+            R2_SECRET_ACCESS_KEY: 'test',
           },
         }
       );
@@ -103,7 +96,7 @@ test('successive deployment batches retain earlier repositories without local co
       manifest.repositories.map((repo: { id: string }) => repo.id).sort(),
       repos.map((repo) => repo.id).sort()
     );
-    assert.equal(manifest.artifactCounts.corpusFiles, 8);
+    assert.equal(manifest.artifactCounts.corpusFiles, 6);
     await assert.rejects(fs.access(path.join(remote, 'sitemaps')));
     assert.equal(
       manifest.artifactCounts.corpusBytes,
@@ -114,6 +107,66 @@ test('successive deployment batches retain earlier repositories without local co
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test('partial deployment refuses a missing existing inventory before uploading', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deploy-missing-inventory-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const [existing, selected] = CURATED_REPOS.filter((repo) => !repo.androidWorkspace).slice(0, 2);
+  const remote = path.join(root, 'remote');
+  const bin = path.join(root, 'bin');
+  const audit = path.join(root, 'audit');
+  await fs.mkdir(bin);
+  await fs.copyFile(new URL('./fixtures/fake-r2-cli.mjs', import.meta.url), path.join(bin, 'aws'));
+  await fs.chmod(path.join(bin, 'aws'), 0o755);
+  await writeCorpusFixture(
+    path.join(root, 'repos', selected.owner, selected.repo, selected.revision),
+    selected
+  );
+  const manifestPath = path.join(remote, 'deployments/curated-corpus.json');
+  await fs.mkdir(path.dirname(manifestPath), { recursive: true });
+  const previous = JSON.stringify({
+    schemaVersion: 1,
+    repositories: [
+      {
+        id: existing.id,
+        owner: existing.owner,
+        repo: existing.repo,
+        revision: existing.revision,
+        buildSignature: 'old',
+      },
+    ],
+  });
+  await fs.writeFile(manifestPath, previous);
+  await fs.writeFile(audit, '');
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      fileURLToPath(new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url)),
+      fileURLToPath(new URL('../scripts/deploy-r2.ts', import.meta.url)),
+      `--only=${selected.owner}/${selected.repo}`,
+    ],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 30_000,
+      env: {
+        ...process.env,
+        PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+        FAKE_R2_ROOT: remote,
+        FAKE_R2_AUDIT: audit,
+        R2_BUCKET_NAME: 'test',
+        CLOUDFLARE_ACCOUNT_ID: 'test',
+        R2_ACCESS_KEY_ID: 'test',
+        R2_SECRET_ACCESS_KEY: 'test',
+      },
+    }
+  );
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing or empty inventory/);
+  assert.equal(await fs.readFile(audit, 'utf8'), '');
+  assert.equal(await fs.readFile(manifestPath, 'utf8'), previous);
 });
 
 test('deployment rejects a manifest-only Android corpus before contacting R2', async () => {
@@ -209,6 +262,8 @@ test('deployment uploads only the diff and repairs deletions on an unchanged dep
     );
     await fs.chmod(path.join(bin, 'aws'), 0o755);
     await writeCorpusFixture(local, repo);
+    await fs.mkdir(path.join(local, 'engine/code-map'));
+    await fs.writeFile(path.join(local, 'engine/code-map/manifest.json'), 'obsolete');
     await fs.writeFile(path.join(local, 'source.c'), 'aaaa');
     const program = `
       import { CURATED_REPOS } from ${JSON.stringify(new URL('../src/lib/curated-repos.ts', import.meta.url).href)};
@@ -246,7 +301,6 @@ test('deployment uploads only the diff and repairs deletions on an unchanged dep
       await deploy(),
       [
         'code-index.sqlite',
-        'engine/code-map/manifest.json',
         'repo-manifest.json',
         'source.c',
         `${prefix}/engine/manifest.json`,
@@ -254,6 +308,7 @@ test('deployment uploads only the diff and repairs deletions on an unchanged dep
         manifestKey,
       ].sort()
     );
+    await assert.rejects(fs.access(path.join(remote, prefix, 'engine/code-map')));
     assert.deepEqual(await deploy(), []);
     await fs.writeFile(path.join(local, 'source.c'), 'bbbb');
     assert.deepEqual(await deploy(), [inventoryKey, 'source.c'].sort());

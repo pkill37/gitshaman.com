@@ -107,6 +107,7 @@ test('shared repository interface, local search, entities, theme, and stale stat
     timeout: 20000,
   });
   await page.reload();
+  await page.locator('.vscode-tab[title="src/token.ts"]').click();
   await expect(page.locator('.monaco-editor').first()).toContainText('token.length');
   await expect(page.locator('main.vscode-theme-light')).toBeVisible();
   expect(external).toEqual([]);
@@ -136,6 +137,7 @@ test('README selections render in the Guide without opening editor tabs', async 
   );
   await page.goto(url);
   const guide = page.locator('#repository-guide-panel');
+  await guide.getByRole('button', { name: 'Load guide details' }).click();
   const preview = guide.locator('[data-markdown-preview="README.md"]');
   await expect(preview.getByRole('heading', { name: 'Example', exact: true })).toBeVisible({
     timeout: 20000,
@@ -192,6 +194,7 @@ test('README diagrams render with Pele, follow the theme, and isolate invalid sy
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(url);
+  await page.getByRole('button', { name: 'Load guide details' }).click();
   const preview = page.locator('[data-markdown-preview="README.md"]');
   const diagrams = preview.locator('[data-diagram]');
   await expect(diagrams).toHaveCount(3);
@@ -212,6 +215,7 @@ test('README diagrams render with Pele, follow the theme, and isolate invalid sy
   await page.getByRole('button', { name: 'Use dark theme', exact: true }).click();
   await expect.poll(color).toBe(darkColor);
   await page.reload();
+  await page.getByRole('button', { name: 'Load guide details' }).click();
   await expect(preview.locator('svg.pele')).toHaveCount(2);
   expect(errors).toEqual([]);
 });
@@ -240,23 +244,4 @@ test('Find References opens the shared file-search view', async ({ page }) => {
   );
   const results = page.getByRole('region', { name: 'Repository file search results' });
   await expect(results.locator('.vscode-tree-search-row').first()).toContainText('authenticate');
-});
-
-test('local code map reads the precomputed map from the workspace', async ({ page }) => {
-  const mapRequests: string[] = [];
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/code-map') mapRequests.push(request.url());
-  });
-  await page.goto(url);
-  await page.getByRole('button', { name: 'Code map', exact: true }).click();
-  const map = page.getByRole('region', { name: 'Code map' });
-  await expect(map.locator('.code-map-building').first()).toBeVisible();
-  expect(
-    mapRequests.some((request) => new URL(request).searchParams.get('file') === 'manifest.json')
-  ).toBe(true);
-  expect(
-    mapRequests.some((request) =>
-      /^\d+\.json$/.test(new URL(request).searchParams.get('file') ?? '')
-    )
-  ).toBe(true);
 });

@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import signal
+from contextlib import closing
 from pathlib import Path
 import shutil
 import sqlite3
@@ -236,6 +238,20 @@ class IndexerTest(unittest.TestCase):
         self.assertIsNone(calls["hidden"]["target"])
         self.assertIsNotNone(calls["visible"]["target"])
 
+    def test_call_resolution_across_batches_and_files(self):
+        self.write("api.h", "int visible(void) { return 1; }\n")
+        self.write("other.h", "int visible(void) { return 2; }\n")
+        for name, header, count in (("a.c", "api.h", 300), ("b.c", "other.h", 270)):
+            self.write(name, f'#include "{header}"\nint caller(void) {{\n' +
+                       "visible();\n" * count + "return 0;\n}\n")
+        output, manifest = self.build()
+        calls = read_calls(output, manifest)
+        docs = {doc["id"]: doc for doc in read_documents(output, manifest)}
+        self.assertEqual(len(calls), 570)
+        self.assertTrue(all(docs[call["target"]]["path"] ==
+                            ("api.h" if call["path"] == "a.c" else "other.h") for call in calls))
+        self.assertEqual(manifest["stats"]["edgeCount"], 570)
+
     def test_warm_cache_edits_renames_and_deletions(self):
         self.write("a.ts", "export function before() { return 1; }")
         self.write("b.rs", "pub fn retained() -> i32 { 2 }")
@@ -449,6 +465,55 @@ class IndexerTest(unittest.TestCase):
         self.assertIn("fresh output", repeated.stderr)
         invalid = subprocess.run([str(BINARY), "invalid"], capture_output=True)
         self.assertEqual(invalid.returncode, 2)
+
+    def test_call_resolution_progress_reports_total(self):
+        self.write("a.c", "void target(void) {}\nvoid caller(void) { target(); target(); }\n")
+        for enabled in (True, False):
+            with self.subTest(progress=enabled):
+                request = self.request(progress=enabled)
+                request_file = self.base / f"request-{enabled}.json"
+                request_file.write_text(json.dumps(request))
+                process = subprocess.run([str(BINARY), "build", str(request_file)], capture_output=True, text=True)
+                self.assertEqual(process.returncode, 0, process.stderr)
+                if enabled:
+                    self.assertIn("Resolve call targets: 0/2 calls", process.stderr)
+                    self.assertIn("Resolve call targets: 2/2 calls", process.stderr)
+                else:
+                    self.assertNotIn("Resolve call targets", process.stderr)
+
+    def test_call_resolution_progress_with_no_calls(self):
+        self.write("a.c", "int main(void) { return 0; }\n")
+        request = self.request(progress=True)
+        request_file = self.base / "request.json"
+        request_file.write_text(json.dumps(request))
+        process = subprocess.run([str(BINARY), "build", str(request_file)], capture_output=True, text=True)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertIn("Resolve call targets: 0/0 calls", process.stderr)
+
+    def test_inserted_calls_are_visible_during_resolution(self):
+        count = 3000
+        self.write("a.c", "void target(void) {}\nvoid caller(void) {\n" + "target();\n" * count + "}\n")
+        request = self.request(progress=True)
+        request_file = self.base / "request.json"
+        request_file.write_text(json.dumps(request))
+        process = subprocess.Popen([str(BINARY), "build", str(request_file)], stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True)
+        try:
+            for line in process.stderr:
+                if "Resolve call targets: 0/" in line:
+                    break
+            else:
+                self.fail("Call resolution did not start")
+            os.kill(process.pid, signal.SIGSTOP)
+            os.waitpid(process.pid, os.WUNTRACED)
+            self.assertFalse((Path(request["output"]) / "manifest.json").exists())
+            with closing(sqlite3.connect(f"file:{request['output']}/build.sqlite?mode=ro", uri=True)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM Calls").fetchone()[0], count)
+        finally:
+            if process.poll() is None:
+                os.kill(process.pid, signal.SIGCONT)
+            stdout, stderr = process.communicate(timeout=30)
+        self.assertEqual(process.returncode, 0, stderr)
 
     def test_git_repository_cli_handles_spaces_ignores_and_binary_files(self):
         self.write("src with spaces/a.c", "int main(void) { return 0; }\n")

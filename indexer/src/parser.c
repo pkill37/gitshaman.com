@@ -142,25 +142,31 @@ static char *unquote(char *s) {
     return s;
 }
 static const TSLanguage *language(const char *path, const char **name) {
+    static const struct {
+        const char *extensions, *name;
+        const TSLanguage *(*grammar)(void);
+    } languages[] = {
+        {"c|h", "c", tree_sitter_c},
+        {"cc|cpp|cxx|hpp|hh|hxx", "cpp", tree_sitter_cpp},
+        {"rs", "rust", tree_sitter_rust},
+        {"py|pyi", "python", tree_sitter_python},
+        {"js|mjs|cjs|jsx", "javascript", tree_sitter_javascript},
+        {"ts|mts|cts", "typescript", tree_sitter_typescript},
+        {"tsx", "typescript", tree_sitter_tsx},
+        {"go", "go", tree_sitter_go},
+        {"java", "java", tree_sitter_java},
+        {"php", "php", tree_sitter_php},
+    };
     const char *ext = strrchr(path, '.');
+    size_t i;
     ext = ext ? ext + 1 : "";
     *name = "text";
-#define LANG(exts, label, fn)                                                                      \
-    if (one_of(ext, exts)) {                                                                       \
-        *name = label;                                                                             \
-        return tree_sitter_##fn();                                                                 \
+    for (i = 0; i < sizeof languages / sizeof *languages; ++i) {
+        if (one_of(ext, languages[i].extensions)) {
+            *name = languages[i].name;
+            return languages[i].grammar();
+        }
     }
-    LANG("c|h", "c", c)
-    LANG("cc|cpp|cxx|hpp|hh|hxx", "cpp", cpp)
-    LANG("rs", "rust", rust)
-    LANG("py|pyi", "python", python)
-    LANG("js|mjs|cjs|jsx", "javascript", javascript)
-    LANG("ts|mts|cts", "typescript", typescript)
-    LANG("tsx", "typescript", tsx)
-    LANG("go", "go", go)
-    LANG("java", "java", java)
-    LANG("php", "php", php)
-#undef LANG
     return NULL;
 }
 typedef struct {
@@ -322,10 +328,36 @@ static void add_import(Json *imports, const char *module, const char *name, cons
     str(v, "alias", alias);
     add(imports, v);
 }
+/* Retain named nodes in source order for the definition and call passes. */
+static TSNode *named_nodes(TSNode root, size_t *count) {
+    TSTreeCursor cursor = ts_tree_cursor_new(root);
+    TSNode *nodes = NULL;
+    size_t capacity = 0;
+    *count = 0;
+    for (;;) {
+        TSNode node = ts_tree_cursor_current_node(&cursor);
+        if (ts_node_is_named(node)) {
+            if (*count == capacity) {
+                size_t next = capacity ? capacity * 2 : 256;
+                nodes = resize(nodes, *count * sizeof *nodes, next * sizeof *nodes);
+                capacity = next;
+            }
+            nodes[(*count)++] = node;
+        }
+        if (ts_tree_cursor_goto_first_child(&cursor))
+            continue;
+        while (!ts_tree_cursor_goto_next_sibling(&cursor)) {
+            if (!ts_tree_cursor_goto_parent(&cursor)) {
+                ts_tree_cursor_delete(&cursor);
+                return nodes;
+            }
+        }
+    }
+}
 Json *parse_source(const char *path, const char *source, const char *hash) {
     Parse p = {0};
     const TSLanguage *grammar;
-    size_t size = strlen(source), i, node_count = 0, node_capacity = 0, def_count = 0;
+    size_t size = strlen(source), i, node_count = 0, def_count = 0;
     TSNode *nodes = NULL;
     Definition *defs;
     Json *calls = array(), *imports = array(), *bindings = array(), *diagnostics = array(), *d;
@@ -351,7 +383,6 @@ Json *parse_source(const char *path, const char *source, const char *hash) {
         if (source[i] == '\n')
             p.newlines[p.newline_count++] = i;
     if (grammar) {
-        TSTreeCursor cursor;
         active_parser = ts_parser_new();
         if (!active_parser || !ts_parser_set_language(active_parser, grammar))
             fail("Unsupported grammar: %s", path);
@@ -360,26 +391,7 @@ Json *parse_source(const char *path, const char *source, const char *hash) {
             fail("Parser cancelled: %s", path);
         if (ts_node_has_error(ts_tree_root_node(active_tree)))
             add(diagnostics, cJSON_CreateString("Tree-sitter error nodes: extraction is partial"));
-        cursor = ts_tree_cursor_new(ts_tree_root_node(active_tree));
-        for (;;) {
-            TSNode n = ts_tree_cursor_current_node(&cursor);
-            if (ts_node_is_named(n)) {
-                if (node_count == node_capacity) {
-                    size_t next = node_capacity ? node_capacity * 2 : 256;
-                    nodes = resize(nodes, node_count * sizeof *nodes, next * sizeof *nodes);
-                    node_capacity = next;
-                }
-                nodes[node_count++] = n;
-            }
-            if (ts_tree_cursor_goto_first_child(&cursor))
-                continue;
-            while (!ts_tree_cursor_goto_next_sibling(&cursor)) {
-                if (!ts_tree_cursor_goto_parent(&cursor))
-                    goto traversed;
-            }
-        }
-    traversed:
-        ts_tree_cursor_delete(&cursor);
+        nodes = named_nodes(ts_tree_root_node(active_tree), &node_count);
     }
     defs = allocate(node_count * sizeof *defs);
     for (i = 0; i < node_count; ++i) {

@@ -133,20 +133,7 @@ test('local server authorizes requests, confines source, and exposes search and 
   assert.equal((await fetch(`${origin}/api/file?path=.env`, { headers })).status, 404);
   assert.equal((await fetch(`${origin}/api/status`, { headers })).status, 200);
   assert.equal((await fetch(`${origin}/api/index`, { headers })).status, 200);
-  assert.equal((await fetch(`${origin}/api/code-map?file=manifest.json`)).status, 401);
-  const mapResponse = await fetch(`${origin}/api/code-map?file=manifest.json`, { headers });
-  assert.equal(mapResponse.status, 200);
-  const map = (await mapResponse.json()) as { version: number; chunks: Array<{ file: string }> };
-  assert.equal(map.version, 2);
-  assert.ok(map.chunks.length);
-  assert.equal(
-    (await fetch(`${origin}/api/code-map?file=${map.chunks[0].file}`, { headers })).status,
-    200
-  );
-  assert.equal(
-    (await fetch(`${origin}/api/code-map?file=..%2Fmanifest.json`, { headers })).status,
-    400
-  );
+  assert.equal((await fetch(`${origin}/api/code-map?file=manifest.json`, { headers })).status, 404);
   const results = (await (
     await fetch(`${origin}/api/search?q=authenticate`, { headers })
   ).json()) as Array<{ path: string }>;

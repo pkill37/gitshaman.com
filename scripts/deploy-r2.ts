@@ -38,6 +38,21 @@ const DEFAULT_R2_RETRY_ATTEMPTS = 3;
 const DEFAULT_R2_RETRY_BASE_DELAY_MS = 2_000;
 const DEFAULT_R2_SYNC_CONCURRENCY = 2;
 
+export function selectDeployRepositories(args: string[]): Repo[] | undefined {
+  if (!args.length) return undefined;
+  const selected = new Set<string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    const value = arg === '--only' ? args[++i] : arg.startsWith('--only=') ? arg.slice(7) : '';
+    if (!value || value.startsWith('--'))
+      throw new Error('Usage: npm run corpus:deploy -- [--only=owner/repo]');
+    if (!CURATED_REPOS.some((repo) => `${repo.owner}/${repo.repo}` === value))
+      throw new Error(`Unknown curated repository: ${value}`);
+    selected.add(value);
+  }
+  return CURATED_REPOS.filter((repo) => selected.has(`${repo.owner}/${repo.repo}`));
+}
+
 export type DeploymentArtifactCounts = {
   corpusFiles: number;
   corpusBytes: number;
@@ -342,6 +357,25 @@ export async function runAwsSync(
     `R2 bucket access preflight failed for s3://${env.bucketName}`
   );
   const counts = { corpusFiles: 0, corpusBytes: 0 };
+  const previousManifest = (await readRemoteJson(env, manifestKey)) as DeploymentManifest | null;
+  if (options.preserveExistingRepositories && previousManifest) {
+    if (
+      previousManifest.schemaVersion !== DEPLOYMENT_MANIFEST_SCHEMA_VERSION ||
+      !Array.isArray(previousManifest.repositories)
+    )
+      throw new Error(`Invalid deployment manifest: ${manifestKey}`);
+    const selectedIds = new Set(repositories.map((repo) => repo.id));
+    for (const repo of previousManifest.repositories) {
+      if (selectedIds.has(repo.id)) continue;
+      const inventoryKey = `deployments/inventory/${repo.owner}/${repo.repo}/${repo.revision}.json`;
+      const inventory = await readPublishedInventory(env, inventoryKey);
+      if (!Object.keys(inventory).length)
+        throw new Error(`Missing or empty inventory for existing repository: ${inventoryKey}`);
+      repositories.push(repo);
+      counts.corpusFiles += Object.keys(inventory).length;
+      counts.corpusBytes += Object.values(inventory).reduce((sum, file) => sum + file.size, 0);
+    }
+  }
   let uploaded = 0;
   let uploadedBytes = 0;
   await withConcurrency(
@@ -385,7 +419,10 @@ export async function runAwsSync(
         try {
           // Stage only the diff. Recursive cp deliberately uploads same-size edits,
           // and uses one AWS transfer pool instead of one process per file.
-          const source = changed.length === keys.length && pointers.length === 0 ? dir : staging;
+          const source =
+            changed.length === keys.length && pointers.length === 0 && !local.excluded
+              ? dir
+              : staging;
           if (source === staging) {
             for (const key of changed.filter((key) => !pointers.includes(key))) {
               const target = path.join(staging, key);
@@ -487,27 +524,6 @@ export async function runAwsSync(
     }),
     positiveIntegerEnv('R2_SYNC_CONCURRENCY', DEFAULT_R2_SYNC_CONCURRENCY)
   );
-  const previousManifest = (await readRemoteJson(env, manifestKey)) as DeploymentManifest | null;
-  if (options.preserveExistingRepositories && previousManifest) {
-    if (
-      previousManifest.schemaVersion !== DEPLOYMENT_MANIFEST_SCHEMA_VERSION ||
-      !Array.isArray(previousManifest.repositories)
-    )
-      throw new Error(`Invalid deployment manifest: ${manifestKey}`);
-    const selectedIds = new Set(repositories.map((repo) => repo.id));
-    for (const repo of previousManifest.repositories) {
-      if (selectedIds.has(repo.id)) continue;
-      // Other batches need no local checkout: their verified inventories contain
-      // the artifact counts for the already-published revision.
-      const inventory = await readPublishedInventory(
-        env,
-        `deployments/inventory/${repo.owner}/${repo.repo}/${repo.revision}.json`
-      );
-      repositories.push(repo);
-      counts.corpusFiles += Object.keys(inventory).length;
-      counts.corpusBytes += Object.values(inventory).reduce((sum, file) => sum + file.size, 0);
-    }
-  }
   const manifest = buildDeploymentManifest(buildCanonicalDeploymentPayload(repositories), counts);
   // generatedAt records a manifest change, not each invocation of deploy.
   if (previousManifest && typeof previousManifest.generatedAt === 'string') {
@@ -535,8 +551,12 @@ export async function runAwsSync(
 }
 
 async function main(): Promise<void> {
+  const repositories = selectDeployRepositories(process.argv.slice(2));
   loadDeployEnv();
-  await runAwsSync(readR2Env());
+  await runAwsSync(readR2Env(), {
+    repositories,
+    preserveExistingRepositories: repositories !== undefined,
+  });
   console.log('\nR2 deployment complete.');
 }
 if (process.argv[1] === fileURLToPath(import.meta.url))

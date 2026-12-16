@@ -20,6 +20,25 @@ test('inventory excludes macOS metadata', async (t) => {
   assert.deepEqual(Object.keys(result.files), ['engine/packs/complete']);
 });
 
+test('inventory excludes obsolete map artifacts without excluding similarly named source', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deploy-old-maps-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const source = path.join(root, 'repo');
+  const kept = 'src/engine/code-map/source.c';
+  for (const file of [
+    'engine/code-map/manifest.json',
+    'engine/.code-map-abc123/0.json',
+    'android/snapshots/s/projects/p/engine/code-map/0.json',
+    kept,
+  ]) {
+    await fs.mkdir(path.dirname(path.join(source, file)), { recursive: true });
+    await fs.writeFile(path.join(source, file), 'content');
+  }
+  const result = await scanArtifacts(source, path.join(root, 'cache.json'));
+  assert.deepEqual(Object.keys(result.files), [kept]);
+  assert.equal(result.excluded, true);
+});
+
 test('inventory excludes unfinished Android checkouts while retaining published source files', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deploy-android-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

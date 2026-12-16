@@ -89,8 +89,6 @@ const loadFromLocalStorage = <T,>(
 };
 
 const isEditorTabArray = (value: unknown): value is EditorTab[] => Array.isArray(value);
-const isStringOrNull = (value: unknown): value is string | null =>
-  value === null || typeof value === 'string';
 const isString = (value: unknown): value is string => typeof value === 'string';
 
 // Helper function to get repository-scoped localStorage key
@@ -726,24 +724,10 @@ export default function RepositoryWorkspaceExplorer({
 
     // Load tabs for this specific repository
     const tabsKey = getRepoScopedKey(`${EXPLORER_STORAGE_KEY_PREFIX}-tabs`, repoIdentifier);
-    const activeTabKey = getRepoScopedKey(
-      `${EXPLORER_STORAGE_KEY_PREFIX}-active-tab`,
-      repoIdentifier
-    );
-    const selectedFileKey = getRepoScopedKey(
-      `${EXPLORER_STORAGE_KEY_PREFIX}-selected-file`,
-      repoIdentifier
-    );
-
     const storedTabs = normalizeStoredTabs(loadFromLocalStorage(tabsKey, [], isEditorTabArray));
     const savedTabs = onReadmeSelect
       ? storedTabs.filter((tab) => !/(^|\/)readme\.md$/i.test(tab.path))
       : storedTabs;
-    const storedActiveTabId = loadFromLocalStorage(activeTabKey, null, isStringOrNull);
-    const savedActiveTabId = savedTabs.some((tab) => tab.id === storedActiveTabId)
-      ? storedActiveTabId
-      : (savedTabs[0]?.id ?? null);
-    const savedSelectedFile = loadFromLocalStorage(selectedFileKey, '', isString);
     const hasExplicitInitialFile =
       Boolean(initialFile) ||
       (() => {
@@ -760,20 +744,12 @@ export default function RepositoryWorkspaceExplorer({
 
     scheduleStateUpdate(() => {
       if (savedTabs.length > 0) {
-        setTabs(savedTabs);
+        setTabs(savedTabs.map((tab) => ({ ...tab, isActive: false })));
       } else if (!hasExplicitInitialFile) {
         setTabs([]);
       }
-      if (savedActiveTabId) {
-        setActiveTabId(savedActiveTabId);
-      } else if (!hasExplicitInitialFile) {
+      if (!hasExplicitInitialFile) {
         setActiveTabId(null);
-      }
-      if (savedSelectedFile) {
-        if (onReadmeSelect && /(^|\/)readme\.md$/i.test(savedSelectedFile)) {
-          if (!hasExplicitInitialFile) onReadmeSelect(savedSelectedFile);
-        } else setSelectedFile(savedSelectedFile);
-      } else if (!hasExplicitInitialFile) {
         setSelectedFile('');
       }
       setTabsRestored(true);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { QueryRuntime } from '../packages/engine/src/retrieval';
-import { graphFromResponse, layoutEntityGraph } from '../src/lib/entity-graph';
+import { graphFromResponse } from '../src/lib/entity-graph';
 import type { EngineDocument, EngineCall, EngineResponse } from '../packages/engine/src/types';
 const doc = (id: string, path: string): EngineDocument => ({
   id,
@@ -59,15 +59,6 @@ test('entity graphs preserve symbol identities and only draw resolved endpoints,
   assert.equal(graph.edges.length, 2);
   assert.equal(graph.edges[0].sites.length, 2);
   assert.ok(graph.edges.every((edge) => edge.source !== 'isolated' && edge.target !== 'isolated'));
-  const layout = layoutEntityGraph(graph);
-  assert.ok(layout.width > 0 && layout.height > 0);
-  assert.ok(layout.nodes.every((node) => Number.isFinite(node.x) && Number.isFinite(node.y)));
-  assert.ok(layout.edges.every((edge) => edge.points.length > 1));
-  assert.deepEqual(
-    layoutEntityGraph(graph),
-    layout,
-    'layout is deterministic across identical input'
-  );
 });
 
 test('entity graphs exclude routines, aliases, enums, interfaces and continuation chunks', () => {

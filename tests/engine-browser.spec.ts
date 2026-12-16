@@ -65,10 +65,11 @@ for (const layout of ['flat', 'packed', 'packed-full-response'] as const)
         headers: { 'access-control-allow-origin': '*' },
       });
     });
-    await page.goto('/little-kernel/');
+    await page.goto('/little-kernel/', { waitUntil: 'networkidle' });
     await expect(page.getByRole('region', { name: 'Repository file tree' })).toContainText(
       'auth.c'
     );
+    expect(requests.some((url) => url.includes('/engine/'))).toBe(false);
     await page.getByRole('button', { name: 'File search', exact: true }).click();
     await page.getByRole('searchbox', { name: 'Search all files' }).fill('validate_token');
     const results = page.getByRole('region', { name: 'Repository file search results' });

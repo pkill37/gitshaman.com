@@ -1,5 +1,37 @@
 import { expect, test } from '@playwright/test';
 
+test('opening or reopening a repository does not fetch files until requested', async ({ page }) => {
+  const files: string[] = [];
+  await page.route('https://api.github.com/repos/guide-test/lazy/contents**', (route) =>
+    route.fulfill({
+      json: [
+        { name: 'README.md', path: 'README.md', type: 'file', size: 20 },
+        { name: 'main.c', path: 'main.c', type: 'file', size: 20 },
+      ],
+    })
+  );
+  await page.route('https://raw.githubusercontent.com/guide-test/lazy/main/**', (route) => {
+    files.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ body: 'int selected_file = 1;\n' });
+  });
+  await page.goto('/guide-test/lazy/?ref=main', { waitUntil: 'networkidle' });
+  const tree = page.getByRole('region', { name: 'Repository file tree' });
+  await expect(tree).toContainText('main.c');
+  expect(files).toEqual([]);
+  await tree.getByText('main.c', { exact: true }).click();
+  await expect(page.getByRole('code').getByText('int selected_file = 1;')).toBeVisible();
+  expect(files.length).toBeGreaterThan(0);
+  expect(files.every((file) => file.endsWith('/main.c'))).toBe(true);
+  files.length = 0;
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(tree).toContainText('main.c');
+  expect(files).toEqual([]);
+  await page.locator('.vscode-tab[title="main.c"]').click();
+  await expect(page.getByRole('code').getByText('int selected_file = 1;')).toBeVisible();
+  expect(files.length).toBeGreaterThan(0);
+  expect(files.every((file) => file.endsWith('/main.c'))).toBe(true);
+});
+
 test('direct README previews render Mermaid fences with Pele', async ({ page }) => {
   await page.route('https://api.github.com/repos/guide-test/diagrams/contents**', (route) =>
     route.fulfill({ json: [{ name: 'README.md', path: 'README.md', type: 'file', size: 100 }] })
@@ -43,6 +75,7 @@ test('waits for the actual default branch before loading the root directory', as
   await expect(page.getByText('Resolving repository revision…', { exact: true })).toBeVisible();
   expect(revisions).toEqual([]);
   releaseMetadata();
+  await page.getByRole('button', { name: 'Load guide details' }).click();
   await expect(
     page.getByText('# Default branch resolved correctly', { exact: true })
   ).toBeVisible();
@@ -86,6 +119,7 @@ test('builds a source-backed guide and scopes it to a workspace', async ({ page 
     });
   });
   await page.goto('/guide-test/monorepo/?ref=main');
+  await page.getByRole('button', { name: 'Load guide details' }).click();
   await expect(page.getByText('Root workspace', { exact: true })).toBeVisible();
   await expect(page.getByText(/A source-backed project overview/)).toBeVisible();
   await page.getByRole('tab', { name: 'Build and test', exact: true }).click();
@@ -127,10 +161,12 @@ test('preserves direct file targets and replaces guidance when navigating reposi
   );
   await page.goto('/guide-test/first/blob/release/main.c');
   await expect(page.getByRole('code').getByText('int guide_target = 42;')).toBeVisible();
+  await page.getByRole('button', { name: 'Load guide details' }).click();
   await expect(page.getByText('First repository description', { exact: true })).toBeVisible();
   await page.evaluate(() =>
     window.history.pushState(null, '', '/?github_path=%2Fguide-test%2Fsecond%2Ftree%2Frelease')
   );
+  await page.getByRole('button', { name: 'Load guide details' }).click();
   await expect(page.getByText('Second repository description', { exact: true })).toBeVisible();
   await expect(page.getByText('First repository description', { exact: true })).toHaveCount(0);
 });
@@ -140,6 +176,7 @@ test('keeps a useful guide when a repository has no documentation', async ({ pag
     route.fulfill({ json: [{ name: 'src', path: 'src', type: 'dir' }] })
   );
   await page.goto('/guide-test/sparse/?ref=release');
+  await page.getByRole('button', { name: 'Load guide details' }).click();
   await expect(page.getByText('No README was discovered here.', { exact: false })).toBeVisible();
   await page.getByRole('tab', { name: 'Source map', exact: true }).click();
   await expect(page.getByRole('button', { name: 'src', exact: true })).toBeVisible();

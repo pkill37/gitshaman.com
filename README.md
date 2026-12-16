@@ -178,17 +178,20 @@ repository pages; corpus deployment does not generate or publish sitemaps. Old s
 `/<slug>/file/*` and `/sitemap/*` URLs return 404. Other unknown GitHub routes use the app-shell
 fallback. Broad repository rewrites can capture Next.js route data and images.
 
-To rebuild only code maps from existing local engine indexes (including packed indexes):
+To clean local index outputs while keeping downloaded repository sources:
 
 ```bash
-npm run corpus:map                    # all indexes under repos/
-npm run corpus:map -- repos/torvalds/linux # limit to one repository
+npm run corpus:clean                                   # preview indexes and staging files
+npm run corpus:clean -- --staging-only                # preview temporary staging directories
+npm run corpus:clean -- --apply --repo=torvalds/linux # clean one repository
+npm run corpus:clean -- --apply --include-cache       # clean all indexes and the parser cache
 ```
 
-This reads the existing indexes without downloading or reindexing sources, and replaces each
-`engine/code-map/` only after generation succeeds. It also finds Android project indexes below
-the selected directory. Missing indexes are skipped; no indexes or any failed map produces a
-nonzero exit status. Run `npm run corpus:deploy` separately to publish the maps to R2.
+Stop indexing workers before applying cleanup. Repositories marked as running are
+skipped; after confirming a marker is stale, `--ignore-running` includes it. Removing local indexes
+requires a subsequent `npm run corpus:sync` to rebuild them. The `.index-*` directories contain
+temporary build databases and content-addressed blocks; interrupted builds may leave them behind.
+The script preserves source manifests and downloaded source files.
 
 For R2 uploads, configure `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, and
 `R2_SECRET_ACCESS_KEY` in the environment or uncommitted `.env.local`, `.env.production.local`,
@@ -196,6 +199,7 @@ or `.env.production` files.
 
 ```bash
 npm run corpus:deploy              # upload changed or missing artifacts
+npm run corpus:deploy -- --only=torvalds/linux # deploy one curated repository
 npm run work -- trusted-firmware-a # download, index, upload, and clean one repository
 ```
 
@@ -203,6 +207,9 @@ Deployment checks the same source and index readiness as sync, then verifies imm
 before publishing manifests and Android workspace pointers;
 older revisions remain untouched. Hash caches live in `.cache/r2-deploy`. Set `R2_DEPLOY_VERIFY=1`
 to rehash, or `R2_SYNC_CONCURRENCY` to change upload concurrency (default `2`).
+Repeat `--only` to select multiple repositories. Partial deployments retain other repositories in
+the published corpus manifest and require their existing deployment inventories; run partial
+deployments sequentially so they do not overwrite each other's manifest updates.
 
 `work` uses the same sync pipeline as `corpus:sync`, then uploads the selected repository.
 It refuses existing checkouts and removes its downloaded revision after completion or handled

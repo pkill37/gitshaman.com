@@ -14,7 +14,6 @@ test('shared script modules do not run their commands when imported', (t) => {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const modules = [
     'corpus-state.ts',
-    'corpus-map.ts',
     'corpus-manifest.ts',
     'compilation-database.ts',
     'prepare-public-assets.ts',

@@ -93,9 +93,6 @@ export class LocalRepositorySource implements RepositoryDataSource {
       buildSignature: this.snapshot?.signature ?? '',
     })));
   }
-  async codeMapFile(file: string, signal?: AbortSignal): Promise<unknown> {
-    return (await this.request(`/api/code-map?file=${encodeURIComponent(file)}`, signal)).json();
-  }
   async query(request: EngineQuery, signal?: AbortSignal): Promise<EngineResponse> {
     return (
       await this.request(

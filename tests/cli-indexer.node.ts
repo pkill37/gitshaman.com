@@ -71,7 +71,15 @@ test('CLI analysis publishes renames and deletions while preserving previous gen
   const unchanged = await analyze(root);
   assert.equal(unchanged.unchanged, true);
   assert.equal(unchanged.generation, next.generation);
+  assert.equal(
+    fs.existsSync(path.join(currentGeneration(root).directory, 'engine/code-map')),
+    false
+  );
   assert.equal(fs.readdirSync(path.join(root, '.gitshaman/generations')).length, 2);
+  fs.unlinkSync(path.join(currentGeneration(root).directory, 'engine/manifest.json'));
+  const repaired = await analyze(root);
+  assert.notEqual(repaired.generation, next.generation);
+  assert.ok(fs.existsSync(path.join(currentGeneration(root).directory, 'engine/manifest.json')));
 });
 
 test('packaged CLI queries return JSON citations and actionable errors', async (t) => {

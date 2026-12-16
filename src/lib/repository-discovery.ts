@@ -48,7 +48,8 @@ export async function discoverRepository(
   revision: string,
   scope: string,
   signal: AbortSignal,
-  onEntries: (entries: FileEntry[]) => void
+  onEntries: (entries: FileEntry[]) => void,
+  includeDetails = true
 ): Promise<RepositoryDiscovery> {
   const directory = async (path: string) => {
     signal.throwIfAborted();
@@ -65,6 +66,7 @@ export async function discoverRepository(
   signal.throwIfAborted();
   onEntries(entries);
   const result: RepositoryDiscovery = { entries, scripts: [], packages: [], warnings: [] };
+  if (!includeDetails) return result;
   const readme = entries.find(
     (entry) => entry.type === 'file' && /^readme(?:\.(md|markdown|rst|txt))?$/i.test(entry.name)
   );

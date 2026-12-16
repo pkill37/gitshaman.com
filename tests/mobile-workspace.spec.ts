@@ -32,8 +32,7 @@ test('mobile workspace keeps Guide, file navigation, and cross-repository links 
   await expect(page.getByRole('region', { name: 'Workspace status bar' })).toBeVisible();
   const rail = page.getByRole('navigation', { name: 'Right sidebar panels' });
   const guideTab = rail.getByRole('button', { name: 'Guide', exact: true });
-  await expect(rail.getByRole('button')).toHaveCount(2);
-  await expect(rail.getByRole('button', { name: 'Code map', exact: true })).toBeVisible();
+  await expect(rail.getByRole('button')).toHaveCount(1);
   await expect(guideTab).toBeVisible();
   const workspace = page.getByRole('main');
   const guide = workspace.locator('.repository-guide-sidebar');

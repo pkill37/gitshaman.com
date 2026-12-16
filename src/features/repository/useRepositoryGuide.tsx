@@ -71,8 +71,10 @@ export function useRepositoryGuide({
   }, [enabled, source, renderReadme, readmePath, revision]);
   const [selection, setSelection] = useState({ repository: '', scope: '' });
   const repository = `${owner}/${repo}@${revision ?? ''}`;
+  const [detailRepository, setDetailRepository] = useState('');
+  const includeDetails = detailRepository === repository;
   const scope = selection.repository === repository ? selection.scope : '';
-  const key = JSON.stringify([owner, repo, revision, scope]);
+  const key = JSON.stringify([owner, repo, revision, scope, includeDetails]);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{
     key: string;
@@ -107,7 +109,8 @@ export function useRepositoryGuide({
           (entries) => {
             partial = { entries, scripts: [], packages: [], warnings: [] };
             update(partial);
-          }
+          },
+          includeDetails
         );
         if (controller.signal.aborted) return;
         if (cache.size >= 30) cache.delete(cache.keys().next().value!);
@@ -123,7 +126,7 @@ export function useRepositoryGuide({
       }
     });
     return () => controller.abort();
-  }, [enabled, owner, repo, revision, scope, key, attempt]);
+  }, [enabled, owner, repo, revision, scope, key, attempt, includeDetails]);
 
   return useMemo(() => {
     const data = state.key === key ? state.data : undefined;
@@ -207,6 +210,11 @@ export function useRepositoryGuide({
             </button>
           )}
           {data?.description && <p>{data.description}</p>}
+          {!includeDetails && !loading && !error && (
+            <button type="button" onClick={() => setDetailRepository(repository)}>
+              Load guide details
+            </button>
+          )}
           {renderReadme && readme ? (
             <>
               <p>{readme.path}</p>
@@ -238,6 +246,7 @@ export function useRepositoryGuide({
               </pre>
             </>
           ) : (
+            (includeDetails || !entries.some((entry) => /^readme(?:\.|$)/i.test(entry.name))) &&
             !loading && (
               <p>
                 No README was discovered here. Start with the source map and configuration files.
@@ -316,6 +325,8 @@ export function useRepositoryGuide({
                 </div>
               ))}
             </>
+          ) : !includeDetails ? (
+            <p>Load guide details to see package scripts.</p>
           ) : (
             <p>
               No package scripts were discovered. Consult the README and build configuration for
@@ -353,6 +364,7 @@ export function useRepositoryGuide({
     revision,
     scope,
     repository,
+    includeDetails,
     onOpen,
     location,
     renderReadme,
