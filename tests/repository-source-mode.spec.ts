@@ -35,6 +35,7 @@ test('prefers R2, ignores the old storage preference, and has no storage control
   expect(requests.local).toEqual([]);
   expect(requests.r2.some((url) => url.endsWith(`/${FILE}`))).toBe(true);
   await page.reload();
+  await page.getByTitle(FILE, { exact: true }).click();
   await expect(page.getByRole('code').getByText('r2_entity_marker')).toBeVisible();
 });
 
