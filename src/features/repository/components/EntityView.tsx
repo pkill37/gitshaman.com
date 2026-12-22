@@ -132,7 +132,7 @@ export function EntityView({
       <SidebarSearchHeader
         query={searchQuery}
         onQueryChange={(query) => onSearchQueryChange?.(query)}
-        placeholder="Filter structs, classes, paths…"
+        placeholder="Filter structs, classes, types, paths…"
         ariaLabel="Search entities"
       />
       {error ? (
@@ -144,7 +144,7 @@ export function EntityView({
           Loading entities…
         </p>
       ) : !entities.length ? (
-        <p className="entity-list-message">No structs or classes match this query.</p>
+        <p className="entity-list-message">No structs, classes, or types match this query.</p>
       ) : (
         <ul className="entity-list" aria-label="Entity definitions" ref={list}>
           {entities.map((entity) => (
@@ -159,7 +159,7 @@ export function EntityView({
                 onClick={() => onOpenFile(entity.path, entity.name, entity.line)}
               >
                 <span className="entity-list-kind" aria-hidden="true">
-                  {entity.kind === 'struct' ? 'S' : 'C'}
+                  {entity.kind === 'struct' ? 'S' : entity.kind === 'class' ? 'C' : 'T'}
                 </span>
                 <span className="entity-list-description">
                   <span className="entity-list-name">{entity.name}</span>

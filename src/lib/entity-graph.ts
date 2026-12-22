@@ -72,14 +72,16 @@ export function graphFromResponse(response: EngineResponse): EntityGraph {
 }
 /** Legacy file edges do not identify symbol endpoints and must never become symbol edges. */
 export function graphFromLegacyIndex(index: LoadedCodeIndex, query: string): EntityGraph {
+  // Older indexes collapse record declarations and typedefs into generic types.
+  const kinds = [...RECORD_KINDS, 'type', 'typedef'];
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const where = terms.map(() => '(lower(s.Name) LIKE ? OR lower(f.Path) LIKE ?)').join(' AND ');
   const statement = index.db.prepare(
-    `SELECT s.Id,s.Name,s.Kind,s.Language,s.Signature,s.StartLine,f.Path FROM Symbols s JOIN Files f ON f.Id=s.FileId WHERE s.IsDefinition=1 AND s.Kind IN (${RECORD_KINDS.map(() => '?').join(',')}) AND trim(s.Name) != '' ${where ? `AND ${where}` : ''} ORDER BY f.Path,s.StartLine,s.Id LIMIT 81`
+    `SELECT s.Id,s.Name,s.Kind,s.Language,s.Signature,s.StartLine,f.Path FROM Symbols s JOIN Files f ON f.Id=s.FileId WHERE s.IsDefinition=1 AND s.Kind IN (${kinds.map(() => '?').join(',')}) AND trim(s.Name) != '' ${where ? `AND ${where}` : ''} ORDER BY f.Path,s.StartLine,s.Id LIMIT 81`
   );
   const nodes: EntityNode[] = [];
   try {
-    statement.bind([...RECORD_KINDS, ...terms.flatMap((term) => [`%${term}%`, `%${term}%`])]);
+    statement.bind([...kinds, ...terms.flatMap((term) => [`%${term}%`, `%${term}%`])]);
     while (statement.step()) {
       const row = statement.getAsObject();
       nodes.push({

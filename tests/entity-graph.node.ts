@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { QueryRuntime } from '../packages/engine/src/retrieval';
-import { graphFromResponse } from '../src/lib/entity-graph';
+import { graphFromLegacyIndex, graphFromResponse } from '../src/lib/entity-graph';
+import initSqlJs from 'sql.js';
+import type { CodeIndexDatabaseLike } from '../src/lib/code-index';
 import type { EngineDocument, EngineCall, EngineResponse } from '../packages/engine/src/types';
 const doc = (id: string, path: string): EngineDocument => ({
   id,
@@ -32,6 +34,42 @@ const call = (source: string, target: string | null, line: number): EngineCall =
   scope: '',
   candidates: [],
   evidence: 'syntax: lexical scope',
+});
+test('legacy FreeRTOS types remain visible and searchable without including routines', async () => {
+  const SQL = await initSqlJs();
+  const db = new SQL.Database() as unknown as CodeIndexDatabaseLike & {
+    run(sql: string): void;
+    close(): void;
+  };
+  try {
+    db.run(`
+      CREATE TABLE Files (Id INTEGER PRIMARY KEY, Path TEXT);
+      CREATE TABLE Symbols (
+        Id INTEGER PRIMARY KEY, FileId INTEGER, Name TEXT, Kind TEXT,
+        Language TEXT, Signature TEXT, StartLine INTEGER, IsDefinition INTEGER
+      );
+      INSERT INTO Files VALUES (1, 'queue.c'), (2, 'tasks.c');
+      INSERT INTO Symbols VALUES
+        (1, 1, 'Queue_t', 'type', 'c-family', NULL, 140, 1),
+        (2, 2, 'TCB_t', 'typedef', 'c-family', NULL, 400, 1),
+        (3, 1, 'xQueueSend', 'function', 'c-family', NULL, 500, 1),
+        (4, 1, 'queueSEND_TO_BACK', 'macro', 'c-family', NULL, 50, 1);
+    `);
+    const index = { db, version: 4, fileCount: 2, buildSignature: 'legacy-freertos' };
+    const graph = graphFromLegacyIndex(index, '');
+    assert.deepEqual(
+      graph.nodes.map((node) => [node.name, node.kind, node.line]),
+      [
+        ['Queue_t', 'type', 140],
+        ['TCB_t', 'type', 400],
+      ]
+    );
+    assert.equal(graph.complete, true);
+    assert.deepEqual(graphFromLegacyIndex(index, 'queue.c Queue_t').nodes, [graph.nodes[0]]);
+    assert.equal(graphFromLegacyIndex(index, 'missing').nodes.length, 0);
+  } finally {
+    db.close();
+  }
 });
 test('entity graphs preserve symbol identities and only draw resolved endpoints, including self recursion', () => {
   const response: EngineResponse = {

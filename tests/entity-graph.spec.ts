@@ -54,7 +54,7 @@ test('Entities shows record definitions and opens their source', async ({ page }
   expect(requests.all.some((url) => url.endsWith('/code-index.sqlite'))).toBe(false);
   expect(requests.all.some((url) => url.endsWith('/main.c'))).toBe(false);
   await page.getByRole('searchbox', { name: 'Search entities' }).fill('helper');
-  await expect(region).toContainText('No structs or classes match this query.');
+  await expect(region).toContainText('No structs, classes, or types match this query.');
   await page.getByRole('searchbox', { name: 'Search entities' }).fill('Settings');
   await expect(region.locator('.entity-list-row')).toHaveCount(2);
   await expect(region.getByRole('status', { name: 'Entity count' })).toContainText('2');
