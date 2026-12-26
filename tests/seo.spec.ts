@@ -74,8 +74,8 @@ test.describe('SEO Checks', () => {
     const page = await context.newPage();
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Understand code faster');
-    for (const name of ['OS kernels', 'AOSP', 'Firmware', 'Languages']) {
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curated repository guides');
+    for (const name of ['OS kernels', 'Android', 'Firmware', 'Languages & compilers']) {
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     }
     for (const { slug } of CURATED_TEST_REPOS) {

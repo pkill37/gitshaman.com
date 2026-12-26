@@ -108,13 +108,13 @@ test.describe('Quality Checks', { tag: '@a11y' }, () => {
     expect(brokenImages).toEqual([]);
   });
 
-  test('repository URL input is reachable through keyboard navigation', async ({ page }) => {
+  test('curated repositories are reachable through keyboard navigation', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    const input = page.getByRole('textbox', { name: 'GitHub repository URL' });
-    const precedingLink = page.getByRole('banner').getByRole('link', { name: 'Discord' });
+    const repositoryLink = page.getByRole('main').getByRole('link').first();
+    const precedingLink = page.getByRole('banner').getByRole('link', { name: 'Star on GitHub' });
     await precedingLink.focus();
     await page.keyboard.press('Tab');
-    await expect(input).toBeFocused();
+    await expect(repositoryLink).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(precedingLink).toBeFocused();
   });

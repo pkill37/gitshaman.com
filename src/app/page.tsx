@@ -128,6 +128,7 @@ function LandingPage() {
       </header>
 
       <main className="shaman-landing-main relative z-10 flex flex-1 flex-col items-center px-4 pt-8 pb-10 sm:pt-10">
+        <h1 className="sr-only">Curated repository guides</h1>
         <div className="mx-auto w-full max-w-5xl">
           <div className="space-y-8">
             {repoCategories.map((category) => (
