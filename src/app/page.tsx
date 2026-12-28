@@ -21,6 +21,7 @@ const CURATED_REPO_CATEGORIES = [
       'freebsd-kernel',
       'ghostbsd-kernel',
       'nextbsd-kernel',
+      'nt5.1-kernel',
       'sel4-microkernel',
       'reactos',
       'freertos-kernel',
