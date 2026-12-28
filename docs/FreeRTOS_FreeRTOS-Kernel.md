@@ -27,10 +27,10 @@ fileRecommendations:
     - path: README.md
       description: Scope of the kernel repository and its integration model
       type: docs
-    - path: include/FreeRTOS.h
+    - path: include/FreeRTOS.h#L161
       description: Configuration checks and shared kernel definitions
       type: source
-    - path: include/task.h
+    - path: include/task.h#L287
       description: Task creation and scheduler API contracts
       type: source
     - path: tasks.c:vTaskStartScheduler
@@ -40,7 +40,7 @@ fileRecommendations:
 
 The application links the kernel into its firmware and supplies a **FreeRTOSConfig.h** configuration header outside this kernel source tree. No Linux-style process loader sits between an application and the scheduler. Tasks own stacks and scheduling state; on a typical non-MPU port, they share an address space with the kernel.
 
-Start with [the configuration boundary](include/FreeRTOS.h), then trace [scheduler startup](tasks.c:vTaskStartScheduler). Application setup creates initial tasks and communication objects before starting scheduling; tasks can create more objects after startup. In the single-core configuration, the kernel creates an idle task and, when configured, a timer service task. The idle task remains ready at the lowest priority. It runs when no higher-priority task is eligible and can share execution with idle-priority application tasks, subject to scheduling configuration and `configIDLE_SHOULD_YIELD`. It also reclaims kernel storage left by tasks that delete themselves.
+Start with [the configuration boundary](include/FreeRTOS.h#L161), then trace [scheduler startup](tasks.c:vTaskStartScheduler). Application setup creates initial tasks and communication objects before starting scheduling; tasks can create more objects after startup. In the single-core configuration, the kernel creates an idle task and, when configured, a timer service task. The idle task remains ready at the lowest priority. It runs when no higher-priority task is eligible and can share execution with idle-priority application tasks, subject to scheduling configuration and `configIDLE_SHOULD_YIELD`. It also reclaims kernel storage left by tasks that delete themselves.
 
 Separate three responsibilities: the application defines the workload, the kernel chooses runnable tasks, and the hardware port saves and restores CPU state. A kernel API alone does not establish a deadline guarantee.
 
@@ -49,13 +49,13 @@ id: ch2
 title: Chapter 2 — Ready Is a Scheduling Decision
 fileRecommendations:
   readingOrder:
-    - path: tasks.c:TCB_t
+    - path: tasks.c#L358
       description: Task control blocks, ready lists, delays, and scheduler decisions
       type: source
     - path: list.c
       description: Intrusive lists that organize task state
       type: source
-    - path: include/task.h
+    - path: include/task.h#L808
       description: Priority, delay, suspension, and task notification interfaces
       type: source
     - path: tasks.c:xTaskIncrementTick
@@ -66,13 +66,13 @@ fileRecommendations:
       type: source
 ---
 
-A task is ready when it has no outstanding wait that prevents execution. A blocked task waits for an event or timeout; a suspended task leaves normal scheduling until resumed. Trace those transitions in [task management](tasks.c), using [list operations](list.c) to identify which collection owns a task at each step.
+A task is ready when it has no outstanding wait that prevents execution. A blocked task waits for an event or timeout; a suspended task leaves normal scheduling until resumed. Trace those transitions in [task management](tasks.c#L358), using [list operations](list.c) to identify which collection owns a task at each step.
 
-Open [`TCB_t`](tasks.c:TCB_t): its state-list item connects a task to a ready, delayed, or suspended list, while its event-list item can connect it to a queue's waiters. The kernel uses `pxReadyTasksLists` to group ready tasks by priority and two delayed lists to handle tick-counter wraparound. A task waiting on a queue with a timeout can occupy both an event list and a delayed list. Do not mistake those two memberships for two runnable tasks.
+Open [`TCB_t`](tasks.c#L358): its state-list item connects a task to a ready, delayed, or suspended list, while its event-list item can connect it to a queue's waiters. The kernel uses `pxReadyTasksLists` to group ready tasks by priority and two delayed lists to handle tick-counter wraparound. A task waiting on a queue with a timeout can occupy both an event list and a delayed list. Do not mistake those two memberships for two runnable tasks.
 
 In the standard single-core preemptive configuration, the highest-priority ready task runs. Larger FreeRTOS priority numbers mean higher priority. Equal-priority tasks can share tick-driven time slices when time slicing is enabled. Cooperative scheduling and SMP introduce configuration-dependent rules, so establish the selected port and configuration before tracing a switch.
 
-[`vTaskDelay()`](tasks.c:vTaskDelay) measures a relative delay from the call site. [`xTaskDelayUntil()`](tasks.c:xTaskDelayUntil) advances an intended release time, which avoids accumulating the task's execution time into each period. If that release time has passed, the call need not block. Neither form guarantees immediate execution when the delay expires.
+[`vTaskDelay()`](tasks.c:vTaskDelay) measures a relative delay from the call site. [`xTaskDelayUntil()`](tasks.c#L2343) advances an intended release time, which avoids accumulating the task's execution time into each period. If that release time has passed, the call need not block. Neither form guarantees immediate execution when the delay expires.
 
 Trace [`xTaskIncrementTick()`](tasks.c:xTaskIncrementTick) removing expired entries from the delayed list and adding them to ready lists. Then inspect [`vTaskSwitchContext()`](tasks.c:vTaskSwitchContext), which selects the next task when a switch occurs. Expiring a delay changes eligibility; priority and configuration still determine execution.
 
@@ -81,25 +81,25 @@ id: ch3
 title: Chapter 3 — Queues Transfer Data, Mutexes Transfer Ownership
 fileRecommendations:
   readingOrder:
-    - path: queue.c
+    - path: queue.c#L939
       description: Queue storage, wait lists, and mutex behavior
       type: source
-    - path: include/queue.h
+    - path: include/queue.h#L431
       description: Copy-based message transfer and blocking contracts
       type: source
-    - path: include/semphr.h
+    - path: include/semphr.h#L677
       description: Semaphore and mutex interfaces layered on queues
       type: source
-    - path: tasks.c
+    - path: tasks.c:xTaskPriorityDisinherit
       description: Task notification state and priority inheritance support
       type: source
 ---
 
-A queue copies fixed-size items into kernel-managed storage. Sending a pointer copies the pointer, not the pointed-to object; the application still needs a lifetime and ownership rule. Follow [queue send and receive paths](queue.c) through the full and empty cases to see when a caller blocks and which waiter becomes ready.
+A queue copies fixed-size items into kernel-managed storage. Sending a pointer copies the pointer, not the pointed-to object; the application still needs a lifetime and ownership rule. Follow [queue send and receive paths](queue.c#L939) through the full and empty cases to see when a caller blocks and which waiter becomes ready.
 
 Semaphores represent availability or events. Mutexes represent ownership and support priority inheritance: a low-priority holder can inherit the priority of a higher-priority waiter. FreeRTOS uses a simplified inheritance scheme, so nested mutexes deserve a separate timing review. Inheritance reduces one source of priority inversion; it does not bound the holder's work or remove deadlocks.
 
-For a concrete case, let low-priority task L hold mutexes A and B. High-priority task H blocks on B, so L inherits H's priority. When L releases B, H becomes ready, but L still holds A. In the normal release path, [`xTaskPriorityDisinherit()`](tasks.c:xTaskPriorityDisinherit) decrements `uxMutexesHeld` and restores the base priority only when that count reaches zero. L can continue competing at H's priority until it releases A. The timeout path has separate rules in [`vTaskPriorityDisinheritAfterTimeout()`](tasks.c:vTaskPriorityDisinheritAfterTimeout); inheritance is not a complete dependency-graph recomputation.
+For a concrete case, let low-priority task L hold mutexes A and B. High-priority task H blocks on B, so L inherits H's priority. When L releases B, H becomes ready, but L still holds A. In the normal release path, [`xTaskPriorityDisinherit()`](tasks.c:xTaskPriorityDisinherit) decrements `uxMutexesHeld` and restores the base priority only when that count reaches zero. L can continue competing at H's priority until it releases A. The timeout path has separate rules in [`vTaskPriorityDisinheritAfterTimeout()`](tasks.c#L6777); inheritance is not a complete dependency-graph recomputation.
 
 Task notifications provide per-task signaling without a separate queue object. Choose them when the communication pattern matches their recipient and value semantics. Choose a queue when the receiver needs a sequence of distinct messages.
 
@@ -108,20 +108,20 @@ id: ch4
 title: Chapter 4 — Interrupts Hand Work to Tasks
 fileRecommendations:
   readingOrder:
-    - path: portable/GCC/ARM_CM4F/port.c
+    - path: portable/GCC/ARM_CM4F/port.c:xPortSysTickHandler
       description: Cortex-M4F interrupt masking, tick handling, and context switching
       type: source
-    - path: portable/GCC/ARM_CM4F/portmacro.h
+    - path: portable/GCC/ARM_CM4F/portmacro.h:portYIELD_FROM_ISR
       description: Port-specific critical sections and ISR yield interface
       type: source
-    - path: include/queue.h
+    - path: include/queue.h#L969
       description: ISR-safe queue operations and wakeup reporting
       type: source
 ---
 
 An interrupt handler cannot wait for a queue slot or mutex. It records an event through an ISR-safe API and lets a task perform work that can block. The `FromISR` interfaces report whether they woke a higher-priority task; the port's ISR yield mechanism requests a scheduling handoff.
 
-Use [the GCC Cortex-M4F port](portable/GCC/ARM_CM4F/port.c) as a concrete example, not a description of every architecture. PendSV performs the context switch, while the tick handler advances kernel time. The port masks a configured range of interrupts around kernel data updates.
+Use [the GCC Cortex-M4F port](portable/GCC/ARM_CM4F/port.c:xPortPendSVHandler) as a concrete example, not a description of every architecture. PendSV performs the context switch, while the tick handler advances kernel time. The port masks a configured range of interrupts around kernel data updates.
 
 On Cortex-M, lower numerical interrupt priority values represent higher urgency, the reverse of FreeRTOS task priorities. Interrupts above the configured syscall urgency boundary must not call kernel APIs, including ISR-safe ones. Trace the priority checks and masking rules before connecting a driver interrupt to a task.
 
@@ -135,7 +135,7 @@ fileRecommendations:
     - path: timers.c
       description: Timer command queue and timer service task
       type: source
-    - path: include/timers.h
+    - path: include/timers.h#L92
       description: Timer callback contracts and zero-wait command examples
       type: source
     - path: portable/MemMang/heap_1.c
@@ -149,7 +149,7 @@ fileRecommendations:
       type: source
 ---
 
-Software timer callbacks run in the [timer service task](timers.c), not in a hardware interrupt. Commands reach that task through a queue. **Timer callbacks must not block.** A long callback delays other callbacks and command processing. A callback that waits to submit a command to a full timer queue can deadlock: the same service task must drain that queue to make space. Read the zero-wait examples in [the timer API contract](include/timers.h).
+Software timer callbacks run in the [timer service task](timers.c), not in a hardware interrupt. Commands reach that task through a queue. **Timer callbacks must not block.** A long callback delays other callbacks and command processing. A callback that waits to submit a command to a full timer queue can deadlock: the same service task must drain that queue to make space. Read the zero-wait examples in [the timer API contract](include/timers.h#L92).
 
 For example, a callback can call `xQueueSend(workQueue, &event, 0)` and check the return value. On success, an application task receives the copied event and performs the lengthy work. On failure, the callback records or applies a defined drop policy without retrying in a blocking loop. This uses the task-context API, not its ISR variant. Timer commands issued from callbacks must also use zero wait.
 
@@ -166,13 +166,13 @@ id: ch6
 title: Chapter 6 — Trace a Deadline End to End
 fileRecommendations:
   readingOrder:
-    - path: portable/GCC/ARM_CM4F/port.c
+    - path: portable/GCC/ARM_CM4F/port.c:xPortPendSVHandler
       description: Hardware interrupt and context-switch contribution to latency
       type: source
-    - path: queue.c
+    - path: queue.c#L1157
       description: Event delivery and waiter wakeup
       type: source
-    - path: tasks.c
+    - path: tasks.c:xTaskIncrementTick
       description: Ready-list selection and delayed-task release
       type: source
 ---
@@ -182,10 +182,10 @@ fileRecommendations:
 Assume a single-core Cortex-M4F image with preemption enabled, a fixed-size sample queue, and a control task blocked in `xQueueReceive`. The sensor ISR runs at a kernel-call-safe interrupt priority. Hardware acknowledgment and actuator access belong to the application and board port; this kernel repository does not supply those drivers.
 
 1. **ISR context:** acknowledge the sensor interrupt and copy its sample into a local value. Initialize `xHigherPriorityTaskWoken` to `pdFALSE` and call `xQueueSendFromISR(samples, &sample, &xHigherPriorityTaskWoken)`.
-2. **Kernel code within the ISR:** the macro reaches [`xQueueGenericSendFromISR()`](queue.c:xQueueGenericSendFromISR). It copies the sample into queue storage and, if a receiver is waiting, calls [`xTaskRemoveFromEventList()`](tasks.c:xTaskRemoveFromEventList). With the scheduler active, that removes the receiver's wait memberships and places it on a ready list. A suspended scheduler defers the ready-list update.
+2. **Kernel code within the ISR:** the macro reaches [`xQueueGenericSendFromISR()`](queue.c#L1157). It copies the sample into queue storage and, if a receiver is waiting, calls [`xTaskRemoveFromEventList()`](tasks.c:xTaskRemoveFromEventList). With the scheduler active, that removes the receiver's wait memberships and places it on a ready list. A suspended scheduler defers the ready-list update.
 3. **ISR exit:** `portYIELD_FROM_ISR(xHigherPriorityTaskWoken)` requests PendSV when the awakened task outranks the interrupted task. Read [the port yield macro](portable/GCC/ARM_CM4F/portmacro.h:portYIELD_FROM_ISR). Waking a lower-priority task does not force it to run ahead of higher-priority work.
 4. **PendSV context:** [`xPortPendSVHandler()`](portable/GCC/ARM_CM4F/port.c:xPortPendSVHandler) saves task context, calls [`vTaskSwitchContext()`](tasks.c:vTaskSwitchContext), and restores the selected task. Other interrupts and critical sections can delay this handoff.
-5. **Control-task context:** [`xQueueReceive()`](queue.c:xQueueReceive) resumes, checks the queue, and copies the sample to the task's buffer. The task computes the control output, writes it through the board driver, and waits for another sample. The ISR's local buffer no longer owns the queued copy.
+5. **Control-task context:** [`xQueueReceive()`](queue.c#L1502) resumes, checks the queue, and copies the sample to the task's buffer. The task computes the control output, writes it through the board driver, and waits for another sample. The ISR's local buffer no longer owns the queued copy.
 
 If the queue is full, the ISR send returns `errQUEUE_FULL` without waiting. For this example, drop the new sample and increment an ISR-owned overflow counter; read that counter through a synchronized application interface. Queue capacity absorbs bursts, not sustained overload. A different product might require stopping the actuator or replacing stale data instead, but that choice belongs in its explicit overload policy.
 
