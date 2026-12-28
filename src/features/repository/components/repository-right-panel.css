@@ -11,6 +11,10 @@
   justify-content: flex-end;
   flex-shrink: 0;
 }
+.guide-chapter-header {
+  flex-shrink: 0;
+  padding: 6px 8px;
+}
 .repository-panel-header button {
   background: transparent;
   border: 0;

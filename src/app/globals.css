@@ -1703,7 +1703,16 @@ body {
   gap: 12px;
   padding: 10px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--vscode-border, #3f3f46) 80%, transparent);
-  background: color-mix(in srgb, var(--vscode-editor-background, #1e1e1e) 88%, white 12%);
+}
+
+/* Shared pane-header wash: a fade of the repository accent into the panel
+   background. Used by the progress, guide, and semantic panel headers. */
+.pane-accent-gradient {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--repo-accent, var(--vscode-text-accent)) 7%, transparent),
+    transparent 65%
+  );
 }
 
 .explorar-semantic-panel-title-wrap {
@@ -1820,7 +1829,6 @@ body {
   gap: 12px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--vscode-border);
-  background: var(--vscode-bg-secondary);
 }
 
 .explorar-semantic-tabs {

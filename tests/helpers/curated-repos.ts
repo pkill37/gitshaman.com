@@ -2,7 +2,7 @@ export const CURATED_TEST_REPOS = [
   {
     owner: 'littlekernel',
     repo: 'lk',
-    slug: 'little-kernel',
+    slug: 'little',
   },
   {
     owner: 'seL4',
@@ -12,27 +12,27 @@ export const CURATED_TEST_REPOS = [
   {
     owner: 'apple-oss-distributions',
     repo: 'xnu',
-    slug: 'xnu-kernel',
+    slug: 'xnu',
   },
   {
     owner: 'freebsd',
     repo: 'freebsd-src',
-    slug: 'freebsd-kernel',
+    slug: 'freebsd',
   },
   {
     owner: 'ghostbsd',
     repo: 'ghostbsd-src',
-    slug: 'ghostbsd-kernel',
+    slug: 'ghostbsd',
   },
   {
     owner: 'nextbsd-redux',
     repo: 'nextbsd-kernel',
-    slug: 'nextbsd-kernel',
+    slug: 'nextbsd',
   },
   {
     owner: 'torvalds',
     repo: 'linux',
-    slug: 'linux-kernel',
+    slug: 'linux',
   },
   {
     owner: 'python',

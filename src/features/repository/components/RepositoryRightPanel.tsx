@@ -13,7 +13,7 @@ export default function RepositoryRightPanel({
   return (
     <div className="repository-right-panel">
       {onClose && (
-        <div className="repository-panel-header">
+        <div className="repository-panel-header pane-accent-gradient">
           <button
             type="button"
             aria-label="Hide guide sidebar"

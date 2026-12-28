@@ -177,13 +177,7 @@ export default function GuidePanel({
 
       {/* ── Always-visible chapter selector ── */}
       {currentSections.length > 0 && (
-        <div
-          style={{
-            flexShrink: 0,
-            background: 'var(--vscode-bg-secondary)',
-            padding: '6px 8px',
-          }}
-        >
+        <div className="guide-chapter-header pane-accent-gradient">
           <div
             style={{
               display: 'flex',

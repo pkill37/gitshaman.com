@@ -26,7 +26,7 @@ test.describe('Quality Checks', { tag: '@a11y' }, () => {
         ],
       },
     });
-    await page.goto('/linux-kernel', { waitUntil: 'domcontentloaded' });
+    await page.goto('/linux', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('region', { name: 'Repository file tree' })).toContainText(
       'Makefile'
     );

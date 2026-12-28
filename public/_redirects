@@ -2,3 +2,21 @@
 # before existing assets, including /<slug>/index.txt and /avatars/<file>.
 # Serve exported routes and assets normally; unmatched repository URLs use
 # the exported 404.html and src/app/not-found.tsx app-shell fallback.
+
+# Retired kernel-suffixed repository slugs -> short canonical slugs.
+/linux-kernel /linux/ 301
+/linux-kernel/ /linux/ 301
+/xnu-kernel /xnu/ 301
+/xnu-kernel/ /xnu/ 301
+/freebsd-kernel /freebsd/ 301
+/freebsd-kernel/ /freebsd/ 301
+/ghostbsd-kernel /ghostbsd/ 301
+/ghostbsd-kernel/ /ghostbsd/ 301
+/nextbsd-kernel /nextbsd/ 301
+/nextbsd-kernel/ /nextbsd/ 301
+/nt5.1-kernel /nt5.1/ 301
+/nt5.1-kernel/ /nt5.1/ 301
+/freertos-kernel /freertos/ 301
+/freertos-kernel/ /freertos/ 301
+/little-kernel /little/ 301
+/little-kernel/ /little/ 301

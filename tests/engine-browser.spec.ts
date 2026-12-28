@@ -65,7 +65,7 @@ for (const layout of ['flat', 'packed', 'packed-full-response'] as const)
         headers: { 'access-control-allow-origin': '*' },
       });
     });
-    await page.goto('/little-kernel/', { waitUntil: 'networkidle' });
+    await page.goto('/little/', { waitUntil: 'networkidle' });
     await expect(page.getByRole('region', { name: 'Repository file tree' })).toContainText(
       'auth.c'
     );

@@ -10,8 +10,10 @@ export interface CuratedRepoConfig {
   id: string;
   owner: string;
   repo: string;
-  /** SEO-friendly canonical route segment (e.g. "/linux-kernel"). */
+  /** SEO-friendly canonical route segment (e.g. "/linux"). */
   slug: string;
+  /** Retired route segments that permanently redirect to `slug`. */
+  legacySlugs?: string[];
   /** Human-readable pinned reference label shown in the UI. */
   ref: string;
   /** Canonical locked revision used for local/static storage and trusted fetches. */
@@ -113,7 +115,8 @@ export const CURATED_REPOS: CuratedRepoConfig[] = [
     id: 'freertos-kernel-v11.1.0',
     owner: 'FreeRTOS',
     repo: 'FreeRTOS-Kernel',
-    slug: 'freertos-kernel',
+    slug: 'freertos',
+    legacySlugs: ['freertos-kernel'],
     ref: 'V11.1.0',
     revision: 'V11.1.0',
     guideId: 'freertos-kernel-guide',
@@ -151,7 +154,8 @@ export const CURATED_REPOS: CuratedRepoConfig[] = [
     id: 'linux-v6.1',
     owner: 'torvalds',
     repo: 'linux',
-    slug: 'linux-kernel',
+    slug: 'linux',
+    legacySlugs: ['linux-kernel'],
     ref: 'v6.1',
     revision: 'v6.1',
     guideId: 'linux-kernel-guide',
@@ -181,7 +185,8 @@ export const CURATED_REPOS: CuratedRepoConfig[] = [
     id: 'apple-xnu',
     owner: 'apple-oss-distributions',
     repo: 'xnu',
-    slug: 'xnu-kernel',
+    slug: 'xnu',
+    legacySlugs: ['xnu-kernel'],
     ref: 'xnu-12377.1.9',
     revision: 'xnu-12377.1.9',
     guideId: 'xnu-kernel-guide',
@@ -209,7 +214,8 @@ export const CURATED_REPOS: CuratedRepoConfig[] = [
     id: 'freebsd-src-15.1',
     owner: 'freebsd',
     repo: 'freebsd-src',
-    slug: 'freebsd-kernel',
+    slug: 'freebsd',
+    legacySlugs: ['freebsd-kernel'],
     ref: 'releng/15.1',
     revision: 'aadd58dddcbc78f4d5594827b46b5633552b15ce',
     guideId: 'freebsd-kernel-guide',
@@ -237,7 +243,8 @@ export const CURATED_REPOS: CuratedRepoConfig[] = [
     id: 'ghostbsd-src',
     owner: 'ghostbsd',
     repo: 'ghostbsd-src',
-    slug: 'ghostbsd-kernel',
+    slug: 'ghostbsd',
+    legacySlugs: ['ghostbsd-kernel'],
     ref: 'main',
     revision: 'b3f9cf4fa7f35fa8b084353e0dff0aa4799fc542',
     guideId: 'ghostbsd-kernel-guide',
@@ -265,7 +272,8 @@ export const CURATED_REPOS: CuratedRepoConfig[] = [
     id: 'nextbsd-kernel',
     owner: 'nextbsd-redux',
     repo: 'nextbsd-kernel',
-    slug: 'nextbsd-kernel',
+    slug: 'nextbsd',
+    legacySlugs: ['nextbsd-kernel'],
     ref: 'main',
     revision: 'dcfa0cda0600d7ecce6216adcc7d8b31982ef702',
     guideId: 'nextbsd-kernel-guide',
@@ -293,7 +301,8 @@ export const CURATED_REPOS: CuratedRepoConfig[] = [
     id: 'windows-server-2003-anika',
     owner: 'mrcxlinux',
     repo: 'srv03rtm-anika',
-    slug: 'nt5.1-kernel',
+    slug: 'nt5.1',
+    legacySlugs: ['nt5.1-kernel'],
     ref: '9e4d6bae9ed79e542f0f3ab463d6b00866019ec1',
     revision: '9e4d6bae9ed79e542f0f3ab463d6b00866019ec1',
     guideId: 'windows-server-2003-guide',
@@ -324,7 +333,8 @@ export const CURATED_REPOS: CuratedRepoConfig[] = [
     id: 'littlekernel-lk',
     owner: 'littlekernel',
     repo: 'lk',
-    slug: 'little-kernel',
+    slug: 'little',
+    legacySlugs: ['little-kernel'],
     ref: 'a521fe60e1a16d5670fe24b7fca2c5155b3339c4',
     revision: 'a521fe60e1a16d5670fe24b7fca2c5155b3339c4',
     guideId: 'littlekernel-lk-guide',
@@ -709,6 +719,13 @@ function validateCuratedRepos(repos: CuratedRepoConfig[]): void {
       throw new Error(`Duplicate curated repo slug: ${repo.slug}`);
     }
     slugs.add(repo.slug);
+
+    for (const legacySlug of repo.legacySlugs ?? []) {
+      if (legacySlug === repo.slug || slugs.has(legacySlug)) {
+        throw new Error(`Duplicate curated repo slug: ${legacySlug}`);
+      }
+      slugs.add(legacySlug);
+    }
   }
 }
 
@@ -722,6 +739,10 @@ export function getCuratedRepo(owner: string, repo: string): CuratedRepoConfig |
 
 export function getCuratedRepoBySlug(slug: string): CuratedRepoConfig | null {
   return CURATED_REPOS.find((entry) => entry.slug === slug) ?? null;
+}
+
+function getCuratedRepoByLegacySlug(slug: string): CuratedRepoConfig | null {
+  return CURATED_REPOS.find((entry) => entry.legacySlugs?.includes(slug)) ?? null;
 }
 
 export function isCuratedRepo(owner: string, repo: string): boolean {
@@ -779,6 +800,7 @@ export interface CuratedRepoRouteParams {
 export function getCuratedRepoRouteParams(): CuratedRepoRouteParams[] {
   return CURATED_REPOS.flatMap((repo) => [
     { repoPath: [repo.slug] },
+    ...(repo.legacySlugs ?? []).map((legacySlug) => ({ repoPath: [legacySlug] })),
     { repoPath: [repo.owner, repo.repo] },
   ]);
 }
@@ -786,15 +808,24 @@ export function getCuratedRepoRouteParams(): CuratedRepoRouteParams[] {
 export function resolveCuratedRepoRoute(pathSegments: string[]): CuratedRepoRouteResolution | null {
   if (pathSegments.length === 1) {
     const config = getCuratedRepoBySlug(pathSegments[0]);
-    if (!config) {
-      return null;
+    if (config) {
+      return {
+        config,
+        canonicalPath: getCuratedRepoPath(config.owner, config.repo),
+        isLegacyPath: false,
+      };
     }
 
-    return {
-      config,
-      canonicalPath: getCuratedRepoPath(config.owner, config.repo),
-      isLegacyPath: false,
-    };
+    const legacyConfig = getCuratedRepoByLegacySlug(pathSegments[0]);
+    if (legacyConfig) {
+      return {
+        config: legacyConfig,
+        canonicalPath: getCuratedRepoPath(legacyConfig.owner, legacyConfig.repo),
+        isLegacyPath: true,
+      };
+    }
+
+    return null;
   }
 
   if (pathSegments.length === 2) {

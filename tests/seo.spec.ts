@@ -41,7 +41,7 @@ test.describe('SEO Checks', () => {
   });
 
   test('repository pages have proper meta tags', async ({ page }) => {
-    await page.goto('/linux-kernel', { waitUntil: 'domcontentloaded' });
+    await page.goto('/linux', { waitUntil: 'domcontentloaded' });
 
     const title = await page.title();
     expect(title).toBeTruthy();
@@ -51,7 +51,7 @@ test.describe('SEO Checks', () => {
     expect(description).toContain('Linux kernel source code');
 
     const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
-    expectUrlPath(canonical, '/linux-kernel/');
+    expectUrlPath(canonical, '/linux/');
 
     const ogTitle = await page.locator('meta[property="og:title"]').getAttribute('content');
     const twitterTitle = await page.locator('meta[name="twitter:title"]').getAttribute('content');
@@ -62,7 +62,7 @@ test.describe('SEO Checks', () => {
   test('repository pages expose useful content without JavaScript', async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
-    await page.goto('/linux-kernel', { waitUntil: 'domcontentloaded' });
+    await page.goto('/linux', { waitUntil: 'domcontentloaded' });
 
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Linux source explorer');
     await expect(page.locator('body')).toContainText('kernel architecture');
@@ -152,7 +152,7 @@ test.describe('SEO Checks', () => {
   });
 
   test('removed source-file and sitemap routes stay on the 404 page', async ({ page }) => {
-    for (const path of ['/linux-kernel/file/README/', '/sitemap/base', '/sitemap/linux-kernel/0']) {
+    for (const path of ['/linux-kernel/file/README/', '/sitemap/base', '/sitemap/linux/0']) {
       const response = await page.goto(path, { waitUntil: 'networkidle' });
       expect(response?.status()).toBe(404);
       await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
@@ -181,7 +181,7 @@ test.describe('SEO Checks', () => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(
       page.getByRole('link').filter({ has: page.getByText('Linux', { exact: true }) })
-    ).toHaveAttribute('href', '/linux-kernel/');
+    ).toHaveAttribute('href', '/linux/');
   });
 
   test('unrelated one-segment routes remain 404s', async ({ request }) => {

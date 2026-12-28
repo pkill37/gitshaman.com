@@ -88,7 +88,7 @@ test('SQL.js searches and caches native SQLite exports separately for local and 
         .map((key) => new URL(key.url).searchParams.get('__explorar_source'));
     }, CODE_INDEX_BROWSER_CACHE_NAME);
 
-  await page.goto('/little-kernel/');
+  await page.goto('/little/');
   await search();
   await expect.poll(() => wasmResponses).toContain(200);
   await expect.poll(cachedSources).toContain('local-filesystem');

@@ -80,7 +80,7 @@ export default function SemanticGraphPanel({
 
   return (
     <aside className="explorar-semantic-panel" aria-label="Semantic graph">
-      <div className="explorar-semantic-panel-header">
+      <div className="explorar-semantic-panel-header pane-accent-gradient">
         <div className="explorar-semantic-panel-title-wrap">
           <div className="explorar-semantic-panel-label">Semantic graph</div>
           <div className="explorar-semantic-panel-title">
@@ -102,7 +102,11 @@ export default function SemanticGraphPanel({
         )}
       </div>
 
-      <div className="explorar-semantic-toolbar" role="toolbar" aria-label="Graph controls">
+      <div
+        className="explorar-semantic-toolbar pane-accent-gradient"
+        role="toolbar"
+        aria-label="Graph controls"
+      >
         <div className="explorar-semantic-tabs" role="tablist" aria-label="Relationship type">
           {GRAPH_KINDS.map((entry) => (
             <button

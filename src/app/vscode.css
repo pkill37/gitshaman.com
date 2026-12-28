@@ -1084,16 +1084,71 @@
   gap: 0;
   font-weight: 700;
   letter-spacing: -0.04em;
+  /* Slowly rotates the palette beneath the drifting gradient, so the colours
+     not only slide but turn into new hues over time. */
+  animation: cursor-statusbar-brand-hue 26s linear infinite;
+}
+
+/* Floating colour wash across the logo. A wide, soft spectrum is oversized and
+   drifted so the hues slide smoothly through the glyphs. */
+.cursor-statusbar-brand > span {
+  /* Inline gradient boxes only cover the font's content box, which can shave
+     glyph edges. Grow the box with padding and pull it back with margins. */
+  display: inline-block;
+  padding-block: 4px;
+  margin-block: -4px;
+  background-image: linear-gradient(
+    115deg,
+    #7c8cf8 0%,
+    #c77dff 18%,
+    #ff8fab 36%,
+    #ffb86b 52%,
+    #7bf1a8 70%,
+    #4cc9f0 86%,
+    #7c8cf8 100%
+  );
+  background-size: 400% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: cursor-statusbar-brand-flow 7s ease-in-out infinite;
+}
+
+@keyframes cursor-statusbar-brand-hue {
+  0% {
+    filter: hue-rotate(0deg);
+  }
+  100% {
+    filter: hue-rotate(360deg);
+  }
 }
 
 .cursor-statusbar-brand-sha {
-  color: #d9a441;
+  font-weight: 800;
 }
 
 .cursor-statusbar-brand-domain {
   margin-left: 1px;
   font-weight: 500;
   opacity: 0.78;
+}
+
+@keyframes cursor-statusbar-brand-flow {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cursor-statusbar-brand,
+  .cursor-statusbar-brand > span {
+    animation: none;
+  }
 }
 
 .cursor-statusbar-link--repo-flash {

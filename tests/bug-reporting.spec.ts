@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
-const BUG_REPORT_ROUTE = '/linux-kernel';
+const BUG_REPORT_ROUTE = '/linux';
 
 async function openBugReportDialog(page: Page): Promise<Locator> {
   await page.goto(BUG_REPORT_ROUTE, { waitUntil: 'domcontentloaded' });
@@ -76,7 +76,7 @@ test.describe('Static bug reporting', () => {
       .getAttribute('href');
 
     expect(issueHref).toContain('https://github.com/pkill37/gitshaman.com/issues/new');
-    expect(issueHref).toContain('Bug+report%3A+%2Flinux-kernel');
+    expect(issueHref).toContain('Bug+report%3A+%2Flinux');
     expect(issueHref).toContain('The+repository+cards+did+not+respond');
     expect(issueHref).toContain('bug+report+test+warning');
     expect(issueHref).toContain('bug+report+test+error');
@@ -136,7 +136,7 @@ test.describe('Static bug reporting', () => {
     const issue = await readGeneratedIssue(page);
 
     expect(issue.href).toContain('https://github.com/pkill37/gitshaman.com/issues/new');
-    expect(issue.title).toBe('Bug report: /linux-kernel/');
+    expect(issue.title).toBe('Bug report: /linux/');
     expect(issue.labels).toBe('bug,user-report');
     expect(issue.body).toContain('## What happened?');
     expect(issue.body).toContain('## Screenshot');
