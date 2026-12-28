@@ -2,14 +2,18 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import HomeRoute from './HomeRoute';
 import {
+  DiscordServerButton,
+  DiscordServerButtonFallback,
+  SourceStarButton,
+  SourceStarButtonFallback,
+} from '@/components/SourceCommunityButtons';
+import {
   CURATED_REPOS,
   getCuratedRepoAvatarUrl,
   getCuratedRepoPath,
   type CuratedRepoConfig,
 } from '@/lib/curated-repos';
-import { SITE_NAME, SOURCE_REPOSITORY_URL } from '@/lib/site';
-
-const DISCORD_URL = 'https://discord.gg/fuXYz44tSs';
+import { SITE_NAME } from '@/lib/site';
 
 const CURATED_REPO_CATEGORIES = [
   {
@@ -109,22 +113,12 @@ function LandingPage() {
           <span className="shaman-wordmark-domain">.com</span>
         </Link>
         <div className="shaman-brandbar-context">
-          <a
-            href={DISCORD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shaman-header-link"
-          >
-            Discord
-          </a>
-          <a
-            href={SOURCE_REPOSITORY_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shaman-header-link"
-          >
-            <span aria-hidden="true">☆&nbsp;</span> Star on GitHub
-          </a>
+          <Suspense fallback={<DiscordServerButtonFallback />}>
+            <DiscordServerButton />
+          </Suspense>
+          <Suspense fallback={<SourceStarButtonFallback />}>
+            <SourceStarButton />
+          </Suspense>
         </div>
       </header>
 

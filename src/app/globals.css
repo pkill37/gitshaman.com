@@ -735,6 +735,101 @@ body {
   outline-offset: 4px;
 }
 
+/* GitHub-style star button in the brand bar */
+.shaman-count-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  min-height: 34px;
+  padding: 0 0.35rem 0 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--vscode-border, #3f3f46) 65%, #efc66f 35%);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vscode-bg-secondary, #1b1822) 80%, #000 20%);
+  color: var(--vscode-text-primary, #f8f3e7);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s ease;
+}
+
+.shaman-count-button-icon {
+  flex-shrink: 0;
+  color: var(--shaman-gold, #efc66f);
+}
+
+.shaman-count-button-icon--discord {
+  color: #a5a6f6;
+}
+
+.shaman-count-button--discord {
+  border-color: color-mix(in srgb, var(--vscode-border, #3f3f46) 60%, #5865f2 40%);
+}
+
+.shaman-count-button--discord .shaman-count-button-count {
+  background: rgba(88, 101, 242, 0.22);
+  color: #c4c7fc;
+}
+
+.shaman-count-button--discord:hover {
+  border-color: #7983f5;
+  background: color-mix(in srgb, var(--vscode-bg-secondary, #1b1822) 82%, #5865f2 18%);
+}
+
+.shaman-count-button-label {
+  padding-top: 1px;
+}
+
+.shaman-count-button-count {
+  display: inline-block;
+  min-width: 2.6em;
+  padding: 0.3em 0.55em;
+  border-radius: 999px;
+  background: rgba(239, 198, 111, 0.12);
+  color: var(--shaman-gold, #efc66f);
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.shaman-count-button-count--empty {
+  background: rgba(239, 198, 111, 0.06);
+}
+
+.shaman-count-button:hover {
+  border-color: var(--shaman-gold, #efc66f);
+  background: color-mix(in srgb, var(--vscode-bg-secondary, #1b1822) 60%, #efc66f 12%);
+  color: #fff;
+  text-decoration: none;
+}
+
+.shaman-count-button:active {
+  transform: translateY(1px);
+}
+
+.shaman-count-button:focus-visible {
+  outline: 2px solid var(--shaman-teal, #63d8c9);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shaman-count-button {
+    transition: none;
+  }
+
+  .shaman-count-button:active {
+    transform: none;
+  }
+}
+
 .shaman-sigil {
   color: #56d6c9;
   font-size: 16px;
