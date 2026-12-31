@@ -20,3 +20,25 @@
 /freertos-kernel/ /freertos/ 301
 /little-kernel /little/ 301
 /little-kernel/ /little/ 301
+
+# Retired repository slugs -> short canonical slugs.
+/zephyr-rtos /zephyr/ 301
+/zephyr-rtos/ /zephyr/ 301
+/sel4-microkernel /sel4/ 301
+/sel4-microkernel/ /sel4/ 301
+/aosp-android /aosp/ 301
+/aosp-android/ /aosp/ 301
+/grapheneos-platform-manifest /grapheneos/ 301
+/grapheneos-platform-manifest/ /grapheneos/ 301
+/lineageos-android /lineageos/ 301
+/lineageos-android/ /lineageos/ 301
+/gcc-compiler /gcc/ 301
+/gcc-compiler/ /gcc/ 301
+/llvm-project /llvm/ 301
+/llvm-project/ /llvm/ 301
+/go-language /go/ 301
+/go-language/ /go/ 301
+/gnu-c-library /glibc/ 301
+/gnu-c-library/ /glibc/ 301
+/typescript-compiler /typescript/ 301
+/typescript-compiler/ /typescript/ 301

@@ -5,7 +5,7 @@ import { routeCorpusRepository } from './helpers/corpus-routing';
 import { CURATED_REPOS } from '@/lib/curated-repos';
 
 test('GCC exposes its pinned guide and compiler entry point', async ({ page }) => {
-  const gcc = CURATED_REPOS.find((repo) => repo.slug === 'gcc-compiler');
+  const gcc = CURATED_REPOS.find((repo) => repo.slug === 'gcc');
   if (!gcc) throw new Error('Missing curated GCC repository');
 
   // Mock both corpus sources so automatic storage selection does not depend on
@@ -25,7 +25,7 @@ test('GCC exposes its pinned guide and compiler entry point', async ({ page }) =
     },
   });
 
-  await page.goto('/gcc-compiler?file=gcc/main.cc&line=34');
+  await page.goto('/gcc?file=gcc/main.cc&line=34');
   await expect(page.locator('[data-guide-markdown]').first()).toContainText(
     'The program named gcc is a driver.',
     { timeout: 30000 }

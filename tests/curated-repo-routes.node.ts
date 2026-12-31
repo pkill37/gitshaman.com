@@ -39,7 +39,7 @@ test('canonical and owner/repository routes resolve to the same curated reposito
   }
 });
 
-test('kernel repositories use short slugs without the kernel suffix', () => {
+test('renamed repositories use short slugs and retain their legacy slugs', () => {
   const expectedLegacySlugs: Record<string, string> = {
     linux: 'linux-kernel',
     xnu: 'xnu-kernel',
@@ -49,6 +49,16 @@ test('kernel repositories use short slugs without the kernel suffix', () => {
     'nt5.1': 'nt5.1-kernel',
     freertos: 'freertos-kernel',
     little: 'little-kernel',
+    zephyr: 'zephyr-rtos',
+    sel4: 'sel4-microkernel',
+    aosp: 'aosp-android',
+    grapheneos: 'grapheneos-platform-manifest',
+    lineageos: 'lineageos-android',
+    gcc: 'gcc-compiler',
+    llvm: 'llvm-project',
+    go: 'go-language',
+    glibc: 'gnu-c-library',
+    typescript: 'typescript-compiler',
   };
   for (const [slug, legacySlug] of Object.entries(expectedLegacySlugs)) {
     const repo = CURATED_REPOS.find((entry) => entry.slug === slug);

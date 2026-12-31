@@ -52,7 +52,7 @@ test('mobile workspace keeps Guide, file navigation, and cross-repository links 
     )
     .first()
     .click();
-  await expect(page).toHaveURL(/\/gnu-c-library\/\?/);
+  await expect(page).toHaveURL(/\/glibc\/\?/);
   await expect(guide).toBeHidden();
   await expect(workspace.locator('.monaco-editor').first()).toContainText('pthread_create');
   await guideTab.click();

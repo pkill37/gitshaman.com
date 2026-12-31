@@ -7,7 +7,7 @@ export const CURATED_TEST_REPOS = [
   {
     owner: 'seL4',
     repo: 'seL4',
-    slug: 'sel4-microkernel',
+    slug: 'sel4',
   },
   {
     owner: 'apple-oss-distributions',
@@ -42,11 +42,11 @@ export const CURATED_TEST_REPOS = [
   {
     owner: 'bminor',
     repo: 'glibc',
-    slug: 'gnu-c-library',
+    slug: 'glibc',
   },
   {
     owner: 'llvm',
     repo: 'llvm-project',
-    slug: 'llvm-project',
+    slug: 'llvm',
   },
 ] as const;

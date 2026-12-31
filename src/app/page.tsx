@@ -26,16 +26,16 @@ const CURATED_REPO_CATEGORIES = [
       'ghostbsd',
       'nextbsd',
       'nt5.1',
-      'sel4-microkernel',
+      'sel4',
       'reactos',
       'freertos',
-      'zephyr-rtos',
+      'zephyr',
     ],
   },
   {
     id: 'aosp',
     title: 'Android',
-    slugs: ['aosp-android', 'lineageos-android', 'grapheneos-platform-manifest'],
+    slugs: ['aosp', 'lineageos', 'grapheneos'],
   },
   {
     id: 'firmware',
@@ -45,14 +45,7 @@ const CURATED_REPO_CATEGORIES = [
   {
     id: 'languages',
     title: 'Languages & compilers',
-    slugs: [
-      'cpython',
-      'go-language',
-      'typescript-compiler',
-      'gnu-c-library',
-      'llvm-project',
-      'gcc-compiler',
-    ],
+    slugs: ['cpython', 'go', 'typescript', 'glibc', 'llvm', 'gcc'],
   },
 ] as const;
 
